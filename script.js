@@ -77,11 +77,12 @@ async function loadProducts() {
             throw new Error("No product data found");
         }
 
-        selectedProduct = products[0];
+        // Không mặc định chọn sản phẩm đầu tiên nữa
+        selectedProduct = null;
 
-        showExpectedProduct();
+        expectedProduct.textContent = `Loaded ${products.length} products.\n` + "Take a photo to identify the product.";
 
-        cameraMessage.textContent = "Product data loaded successfully.";
+        cameraMessage.textContent = `Đã tải ${products.length} mã sản phẩm.`;
     } catch (error) {
         console.error(error);
 
@@ -124,7 +125,21 @@ function normalizeText(value) {
         .toUpperCase()
         .replace(/[^A-Z0-9]/g, "");
 }
+// =========================================
+// FIND PRODUCT BY BARCODE OR PRODUCT CODE
+// =========================================
 
+function findProductByBarcode(barcode) {
+    const detected = String(barcode || "").trim();
+
+    return products.find((product) => String(product.barcode).trim() === detected) || null;
+}
+
+function findProductByCode(text) {
+    const detected = normalizeText(text);
+
+    return products.find((product) => detected.includes(normalizeText(product.productCode))) || null;
+}
 // =========================================
 // 6. UPDATE STATUS
 // =========================================
@@ -433,7 +448,7 @@ function updateOverallResult() {
 async function analyzeImage() {
     if (!capturedImage || ocrRunning) return;
 
-    if (!selectedProduct) {
+    if (!products.length) {
         ocrStatus.textContent = "Product data is missing.";
         return;
     }
@@ -442,16 +457,30 @@ async function analyzeImage() {
 
     analyzeButton.disabled = true;
     captureButton.disabled = true;
+    retakeButton.disabled = true;
 
+    selectedProduct = null;
     resetResults();
 
-    try {
-        ocrStatus.textContent = "Starting recognition...";
+    // Xóa dữ liệu sản phẩm cũ
+    selectedProduct = null;
 
-        // Load OCR engine
+    expectedProduct.textContent = "Identifying product...";
+    barcodeElement.textContent = "-";
+
+    try {
+        // 1. Initialize OCR
+        ocrStatus.textContent = "Loading OCR engine...";
         await initializeOCR();
 
-        // OCR recognition
+        // 2. Read barcode first
+        ocrStatus.textContent = "Reading barcode...";
+
+        const barcode = await readBarcode(capturedImage);
+
+        detectedBarcode = String(barcode || "").trim();
+
+        // 3. Read all text using OCR
         ocrStatus.textContent = "Reading label text...";
 
         const ocrResult = await ocrWorker.recognize(capturedImage);
@@ -460,19 +489,53 @@ async function analyzeImage() {
 
         ocrText.textContent = text || "No text detected.";
 
+        // 4. Find product using barcode first
+        selectedProduct = findProductByBarcode(detectedBarcode);
+
+        // 5. If barcode is not found, use product code OCR
+        if (!selectedProduct) {
+            selectedProduct = findProductByCode(text);
+        }
+
+        // 6. Cannot identify product
+        if (!selectedProduct) {
+            expectedProduct.textContent = "Cannot identify product.\n" + "Barcode or Product Code was not matched.";
+
+            productCodeElement.textContent = "-";
+            productElement.textContent = "-";
+            descriptionElement.textContent = "-";
+            sizeElement.textContent = "-";
+
+            setStatus(productCodeStatus, "CHECK", "PRODUCT NOT IDENTIFIED");
+            setStatus(productStatus, "CHECK", "NOT CHECKED");
+            setStatus(descriptionStatus, "CHECK", "NOT CHECKED");
+            setStatus(sizeStatus, "CHECK", "NOT CHECKED");
+
+            barcodeElement.textContent = detectedBarcode || "NOT DETECTED";
+
+            setStatus(barcodeStatus, "CHECK", detectedBarcode ? "UNKNOWN BARCODE" : "NOT DETECTED");
+
+            overallResult.textContent = "CHECK";
+            overallResult.style.background = "#92400e";
+
+            ocrStatus.textContent = "Recognition completed. Product not identified.";
+
+            return;
+        }
+
+        // 7. Show the matched product
+        showExpectedProduct();
+
+        // 8. Check all OCR fields
         checkOCR(text);
 
-        // Barcode recognition
-        ocrStatus.textContent = "Reading barcode...";
+        // 9. Check barcode against selected product
+        checkBarcode(detectedBarcode);
 
-        const barcode = await readBarcode(capturedImage);
-
-        checkBarcode(barcode);
-
-        // Final result
+        // 10. Final result
         updateOverallResult();
 
-        ocrStatus.textContent = "Recognition completed.";
+        ocrStatus.textContent = `Recognition completed. Matched: ${selectedProduct.productCode}`;
     } catch (error) {
         console.error(error);
 
@@ -482,9 +545,9 @@ async function analyzeImage() {
 
         analyzeButton.disabled = false;
         captureButton.disabled = false;
+        retakeButton.disabled = false;
     }
 }
-
 // =========================================
 // 17. RETAKE PHOTO
 // =========================================
