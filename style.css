@@ -1,0 +1,247 @@
+/* =========================================
+   LABEL INSPECTION - MAIN STYLE
+   File: style.css
+========================================= */
+
+/* Reset */
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    font-family: Arial, Helvetica, sans-serif;
+    background: #101827;
+    color: #f1f5f9;
+    min-height: 100vh;
+    padding: 20px;
+}
+
+/* Main container */
+.container {
+    width: 100%;
+    max-width: 900px;
+    margin: 0 auto;
+}
+
+/* Headings */
+h1 {
+    text-align: center;
+    font-size: 28px;
+    margin-bottom: 8px;
+    color: #ffffff;
+}
+
+h2 {
+    font-size: 19px;
+    margin-bottom: 15px;
+}
+
+.subtitle {
+    text-align: center;
+    color: #94a3b8;
+    margin-bottom: 25px;
+    font-size: 14px;
+}
+
+/* General panels */
+.panel {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 18px;
+}
+
+/* Camera */
+.camera-wrapper {
+    width: 100%;
+    background: #000000;
+    border-radius: 10px;
+    overflow: hidden;
+    aspect-ratio: 4 / 3;
+    position: relative;
+}
+
+#camera {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+    background: #000000;
+}
+
+.camera-status {
+    margin-top: 12px;
+    color: #fbbf24;
+    font-size: 14px;
+    text-align: center;
+}
+
+/* Buttons */
+.button-group {
+    display: flex;
+    gap: 10px;
+    margin-top: 15px;
+}
+
+button {
+    flex: 1;
+    border: none;
+    border-radius: 8px;
+    padding: 13px 16px;
+    font-size: 15px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: 0.2s;
+}
+
+#startButton {
+    background: #16a34a;
+    color: white;
+}
+
+#startButton:hover {
+    background: #15803d;
+}
+
+#stopButton {
+    background: #dc2626;
+    color: white;
+}
+
+#stopButton:hover {
+    background: #b91c1c;
+}
+
+button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+#cameraMessage {
+    color: #94a3b8;
+    font-size: 13px;
+    margin-top: 12px;
+    line-height: 1.5;
+}
+
+/* Overall result */
+#overallResult {
+    text-align: center;
+    padding: 18px;
+    border-radius: 10px;
+    background: #334155;
+    font-size: 24px;
+    font-weight: bold;
+    margin-bottom: 18px;
+}
+
+/* Result rows */
+.result-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 0;
+    border-bottom: 1px solid #334155;
+}
+
+.result-row:last-child {
+    border-bottom: none;
+}
+
+.result-label {
+    color: #cbd5e1;
+    font-size: 14px;
+}
+
+.result-value {
+    font-weight: bold;
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+/* Status labels */
+.status {
+    display: inline-block;
+    padding: 5px 9px;
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: bold;
+    white-space: nowrap;
+}
+
+.pass {
+    background: #14532d;
+    color: #86efac;
+}
+
+.fail {
+    background: #7f1d1d;
+    color: #fca5a5;
+}
+
+.pending {
+    background: #713f12;
+    color: #fde68a;
+}
+
+/* OCR section */
+#ocrStatus {
+    color: #fbbf24;
+    font-size: 14px;
+    margin-bottom: 10px;
+}
+
+#ocrText {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 12px;
+    min-height: 100px;
+    max-height: 250px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: monospace;
+    font-size: 13px;
+    line-height: 1.6;
+    color: #cbd5e1;
+}
+
+/* Expected product */
+#expectedProduct {
+    color: #cbd5e1;
+    font-size: 14px;
+    line-height: 1.7;
+}
+
+/* Responsive mobile layout */
+@media (max-width: 600px) {
+    body {
+        padding: 12px;
+    }
+
+    h1 {
+        font-size: 23px;
+    }
+
+    .panel {
+        padding: 14px;
+    }
+
+    .result-row {
+        align-items: flex-start;
+    }
+
+    .result-value {
+        max-width: 55%;
+    }
+
+    button {
+        padding: 12px 8px;
+        font-size: 14px;
+    }
+}

@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <meta name="theme-color" content="#101827">
+
+    <title>Label Inspection</title>
+
+    <!-- CSS -->
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <main class="app">
+
+        <!-- HEADER -->
+        <header class="header">
+
+            <div>
+                <p class="subtitle">QUALITY CONTROL SYSTEM</p>
+                <h1>Label Inspection</h1>
+            </div>
+
+            <span id="cameraStatus" class="camera-status">
+                CAMERA OFF
+            </span>
+
+        </header>
+
+
+        <!-- CAMERA SECTION -->
+        <section class="camera-card">
+
+            <h2>Camera Scanner</h2>
+
+            <div class="camera-container">
+
+                <video id="camera" autoplay muted playsinline>
+                </video>
+
+                <div class="scan-frame">
+                    <span></span>
+                </div>
+
+                <div id="cameraMessage" class="camera-message">
+                    Nhấn START để mở camera
+                </div>
+
+            </div>
+
+            <div class="camera-buttons">
+
+                <button id="startButton" class="button-start">
+                    START SCANNING
+                </button>
+
+                <button id="stopButton" class="button-stop" disabled>
+                    STOP
+                </button>
+
+            </div>
+
+            <p class="hint">
+                Đưa tem vào giữa khung hình.
+                Giữ điện thoại ổn định và đảm bảo đủ ánh sáng.
+            </p>
+
+        </section>
+
+
+        <!-- INSPECTION RESULT -->
+        <section class="result-card">
+
+            <div class="result-header">
+
+                <h2>Inspection Result</h2>
+
+                <span id="overallResult" class="result-wait">
+                    WAITING
+                </span>
+
+            </div>
+
+
+            <!-- PRODUCT CODE -->
+            <div class="result-row">
+
+                <div>
+                    <span class="field-label">
+                        Product Code
+                    </span>
+
+                    <strong id="productCode">
+                        Not detected
+                    </strong>
+                </div>
+
+                <span id="productCodeStatus" class="field-wait">
+                    WAITING
+                </span>
+
+            </div>
+
+
+            <!-- PRODUCT -->
+            <div class="result-row">
+
+                <div>
+                    <span class="field-label">
+                        Product
+                    </span>
+
+                    <strong id="product">
+                        Not detected
+                    </strong>
+                </div>
+
+                <span id="productStatus" class="field-wait">
+                    WAITING
+                </span>
+
+            </div>
+
+
+            <!-- DESCRIPTION -->
+            <div class="result-row">
+
+                <div>
+                    <span class="field-label">
+                        Description
+                    </span>
+
+                    <strong id="description">
+                        Not detected
+                    </strong>
+                </div>
+
+                <span id="descriptionStatus" class="field-wait">
+                    WAITING
+                </span>
+
+            </div>
+
+
+            <!-- SIZE -->
+            <div class="result-row">
+
+                <div>
+                    <span class="field-label">
+                        Size
+                    </span>
+
+                    <strong id="size">
+                        Not detected
+                    </strong>
+                </div>
+
+                <span id="sizeStatus" class="field-wait">
+                    WAITING
+                </span>
+
+            </div>
+
+
+            <!-- BARCODE -->
+            <div class="result-row">
+
+                <div>
+                    <span class="field-label">
+                        Barcode
+                    </span>
+
+                    <strong id="barcode">
+                        Not detected
+                    </strong>
+                </div>
+
+                <span id="barcodeStatus" class="field-wait">
+                    WAITING
+                </span>
+
+            </div>
+
+        </section>
+
+
+        <!-- OCR RESULT -->
+        <section class="result-card">
+
+            <h2>OCR Recognition</h2>
+
+            <p id="ocrStatus" class="hint">
+                OCR is waiting...
+            </p>
+
+            <pre id="ocrText">
+Recognized text will appear here.
+            </pre>
+
+        </section>
+
+
+        <!-- EXPECTED DATA -->
+        <section class="result-card">
+
+            <h2>Expected Product Information</h2>
+
+            <div id="expectedProduct">
+                Loading product data...
+            </div>
+
+        </section>
+
+
+        <!-- FOOTER -->
+        <footer>
+            Label Inspection System
+            <br>
+            OCR + Barcode Recognition
+        </footer>
+
+    </main>
+
+
+    <!-- JAVASCRIPT -->
+    <script type="module" src="script.js"></script>
+
+</body>
+
+</html>
