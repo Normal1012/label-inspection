@@ -1,21 +1,14 @@
 /* =========================================
    LABEL INSPECTION
-   File: script.js
-
-   Functions:
-   1. Camera scanning
-   2. Barcode recognition
-   3. OCR text recognition
-   4. Compare with products.json
+   Capture image -> OCR -> Barcode -> Compare
 ========================================= */
 
-// Import OCR and barcode libraries
 import { createWorker } from "https://cdn.jsdelivr.net/npm/tesseract.js@5/+esm";
 
 import { BrowserMultiFormatReader } from "https://esm.sh/@zxing/browser@0.1.5";
 
 // =========================================
-// 1. GET HTML ELEMENTS
+// 1. HTML ELEMENTS
 // =========================================
 
 const camera = document.getElementById("camera");
@@ -24,7 +17,12 @@ const cameraStatus = document.getElementById("cameraStatus");
 const cameraMessage = document.getElementById("cameraMessage");
 
 const startButton = document.getElementById("startButton");
-const stopButton = document.getElementById("stopButton");
+const captureButton = document.getElementById("captureButton");
+const retakeButton = document.getElementById("retakeButton");
+const analyzeButton = document.getElementById("analyzeButton");
+
+const previewImage = document.getElementById("previewImage");
+const previewPlaceholder = document.getElementById("previewPlaceholder");
 
 const overallResult = document.getElementById("overallResult");
 
@@ -51,20 +49,16 @@ const expectedProduct = document.getElementById("expectedProduct");
 let products = [];
 let selectedProduct = null;
 
-let scanner = null;
-let scannerControls = null;
+let cameraStream = null;
 let ocrWorker = null;
 
-let scanning = false;
+let capturedImage = null;
+let detectedBarcode = "";
+
 let ocrRunning = false;
 
-let detectedBarcode = "";
-let latestOCRText = "";
-
-let ocrTimer = null;
-
 // =========================================
-// 3. LOAD PRODUCT DATA
+// 3. LOAD PRODUCTS.JSON
 // =========================================
 
 async function loadProducts() {
@@ -80,7 +74,7 @@ async function loadProducts() {
         products = data.products || [];
 
         if (products.length === 0) {
-            throw new Error("No products found");
+            throw new Error("No product data found");
         }
 
         selectedProduct = products[0];
@@ -91,14 +85,14 @@ async function loadProducts() {
     } catch (error) {
         console.error(error);
 
-        cameraMessage.textContent = "ERROR: Cannot load products.json";
+        cameraMessage.textContent = "Cannot load products.json. Please check the file.";
 
         overallResult.textContent = "DATA ERROR";
     }
 }
 
 // =========================================
-// 4. SHOW EXPECTED PRODUCT
+// 4. SHOW STANDARD PRODUCT
 // =========================================
 
 function showExpectedProduct() {
@@ -136,8 +130,6 @@ function normalizeText(value) {
 // =========================================
 
 function setStatus(element, state, message) {
-    if (!element) return;
-
     element.textContent = message;
 
     element.className = "status";
@@ -152,12 +144,11 @@ function setStatus(element, state, message) {
 }
 
 // =========================================
-// 7. INITIALIZE RESULT
+// 7. RESET RESULTS
 // =========================================
 
 function resetResults() {
-    overallResult.textContent = "SCANNING...";
-
+    overallResult.textContent = "WAITING";
     overallResult.style.background = "#334155";
 
     setStatus(productCodeStatus, "CHECK", "WAITING");
@@ -165,108 +156,124 @@ function resetResults() {
     setStatus(descriptionStatus, "CHECK", "WAITING");
     setStatus(sizeStatus, "CHECK", "WAITING");
     setStatus(barcodeStatus, "CHECK", "WAITING");
+
+    detectedBarcode = "";
+
+    if (selectedProduct) {
+        showExpectedProduct();
+    }
+
+    ocrText.textContent = "No recognition performed yet.";
+    ocrStatus.textContent = "Waiting for image.";
 }
 
 // =========================================
-// 8. CHECK OCR TEXT
+// 8. OPEN CAMERA
 // =========================================
 
-function checkOCR(text) {
-    if (!selectedProduct) return;
+async function openCamera() {
+    try {
+        if (cameraStream) return;
 
-    const detected = normalizeText(text);
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            throw new Error("Camera requires HTTPS or a supported browser.");
+        }
 
-    const expectedCode = normalizeText(selectedProduct.productCode);
+        cameraStatus.textContent = "Opening camera...";
 
-    const expectedName = normalizeText(selectedProduct.product);
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: {
+                facingMode: { ideal: "environment" },
+                width: { ideal: 1920 },
+                height: { ideal: 1080 },
+            },
+        });
 
-    const expectedDescription = normalizeText(selectedProduct.description);
+        camera.srcObject = cameraStream;
 
-    const expectedSize = normalizeText(selectedProduct.size);
+        await camera.play();
 
-    // Product Code
-    const codeFound = detected.includes(expectedCode);
+        cameraStatus.textContent = "Camera is ready.";
 
-    setStatus(productCodeStatus, codeFound ? "PASS" : "CHECK", codeFound ? "MATCH" : "NOT DETECTED");
+        cameraMessage.textContent = "Place the entire label inside the green frame.";
 
-    // Product name
-    const productFound = detected.includes(expectedName);
+        startButton.disabled = true;
+        captureButton.disabled = false;
+    } catch (error) {
+        console.error(error);
 
-    setStatus(productStatus, productFound ? "PASS" : "CHECK", productFound ? "MATCH" : "NOT DETECTED");
+        cameraStatus.textContent = "Camera error.";
 
-    // Description
-    // Require all important words to appear in OCR text.
-    const descriptionWords = selectedProduct.description.toUpperCase().match(/[A-Z0-9]+/g) || [];
+        cameraMessage.textContent = error.message || "Please allow camera permission.";
 
-    const importantWords = descriptionWords.filter((word) => word.length >= 3);
-
-    const descriptionFound = importantWords.length > 0 && importantWords.every((word) => detected.includes(word));
-
-    setStatus(descriptionStatus, descriptionFound ? "PASS" : "CHECK", descriptionFound ? "MATCH" : "NOT DETECTED");
-
-    // Size
-    // Compare the numeric/alphanumeric parts in order.
-    const sizeParts = selectedProduct.size.match(/[A-Za-z0-9]+/g) || [];
-
-    const sizeFound = sizeParts.length > 0 && sizeParts.every((part) => detected.includes(normalizeText(part)));
-
-    setStatus(sizeStatus, sizeFound ? "PASS" : "CHECK", sizeFound ? "MATCH" : "NOT DETECTED");
-
-    updateOverallResult();
+        stopCamera();
+    }
 }
 
 // =========================================
-// 9. CHECK BARCODE
+// 9. STOP CAMERA
 // =========================================
 
-function checkBarcode(barcode) {
-    if (!selectedProduct || !barcode) return;
+function stopCamera() {
+    if (cameraStream) {
+        cameraStream.getTracks().forEach((track) => {
+            track.stop();
+        });
 
-    detectedBarcode = String(barcode).trim();
+        cameraStream = null;
+    }
 
-    const expectedBarcode = String(selectedProduct.barcode).trim();
+    camera.srcObject = null;
 
-    const matched = detectedBarcode === expectedBarcode;
+    startButton.disabled = false;
+    captureButton.disabled = true;
 
-    setStatus(barcodeStatus, matched ? "PASS" : "FAIL", matched ? "MATCH" : "WRONG BARCODE");
-
-    barcodeElement.textContent = detectedBarcode;
-
-    updateOverallResult();
+    cameraStatus.textContent = "Camera stopped.";
 }
 
 // =========================================
-// 10. UPDATE OVERALL RESULT
+// 10. CAPTURE IMAGE
 // =========================================
 
-function updateOverallResult() {
-    if (!selectedProduct) return;
+function capturePhoto() {
+    if (!cameraStream || !camera.videoWidth) {
+        cameraMessage.textContent = "Camera is not ready.";
 
-    const codeOK = productCodeStatus.textContent === "MATCH";
-
-    const productOK = productStatus.textContent === "MATCH";
-
-    const descriptionOK = descriptionStatus.textContent === "MATCH";
-
-    const sizeOK = sizeStatus.textContent === "MATCH";
-
-    const barcodeOK = barcodeStatus.textContent === "MATCH";
-
-    const barcodeWrong = barcodeStatus.textContent === "WRONG BARCODE";
-
-    if (barcodeWrong) {
-        overallResult.textContent = "FAIL";
-        overallResult.style.background = "#991b1b";
         return;
     }
 
-    if (codeOK && productOK && descriptionOK && sizeOK && barcodeOK) {
-        overallResult.textContent = "PASS";
-        overallResult.style.background = "#166534";
-    } else {
-        overallResult.textContent = "CHECK";
-        overallResult.style.background = "#92400e";
-    }
+    const canvas = document.createElement("canvas");
+
+    const maxWidth = 1920;
+
+    const scale = Math.min(1, maxWidth / camera.videoWidth);
+
+    canvas.width = Math.round(camera.videoWidth * scale);
+
+    canvas.height = Math.round(camera.videoHeight * scale);
+
+    const context = canvas.getContext("2d");
+
+    context.drawImage(camera, 0, 0, canvas.width, canvas.height);
+
+    capturedImage = canvas;
+
+    // Display captured image
+    previewImage.src = canvas.toDataURL("image/jpeg", 0.95);
+
+    previewImage.hidden = false;
+    previewPlaceholder.hidden = true;
+
+    // Enable next actions
+    analyzeButton.disabled = false;
+    retakeButton.disabled = false;
+
+    cameraMessage.textContent = "Photo captured successfully. Check the preview below.";
+
+    cameraStatus.textContent = "Photo captured.";
+
+    resetResults();
 }
 
 // =========================================
@@ -283,180 +290,226 @@ async function initializeOCR() {
             if (message.status === "recognizing text") {
                 const percent = Math.round((message.progress || 0) * 100);
 
-                ocrStatus.textContent = `Recognizing text: ${percent}%`;
+                ocrStatus.textContent = `Reading text: ${percent}%`;
             }
         },
     });
-
-    ocrStatus.textContent = "OCR engine ready.";
 }
 
 // =========================================
-// 12. CAPTURE IMAGE FOR OCR
+// 12. READ BARCODE FROM IMAGE
 // =========================================
 
-async function runOCR() {
-    if (!scanning || ocrRunning || !ocrWorker) return;
-
-    if (!camera.videoWidth || !camera.videoHeight) return;
-
-    ocrRunning = true;
+async function readBarcode(canvas) {
+    const reader = new BrowserMultiFormatReader();
 
     try {
-        const canvas = document.createElement("canvas");
+        const result = await reader.decodeFromCanvas(canvas);
 
-        const maxWidth = 1200;
-
-        const scale = Math.min(1, maxWidth / camera.videoWidth);
-
-        canvas.width = Math.round(camera.videoWidth * scale);
-
-        canvas.height = Math.round(camera.videoHeight * scale);
-
-        const context = canvas.getContext("2d");
-
-        context.drawImage(camera, 0, 0, canvas.width, canvas.height);
-
-        const result = await ocrWorker.recognize(canvas);
-
-        latestOCRText = result.data.text || "";
-
-        ocrText.textContent = latestOCRText || "No text detected.";
-
-        checkOCR(latestOCRText);
-
-        ocrStatus.textContent = "OCR scan completed.";
+        return result.getText();
     } catch (error) {
-        console.error("OCR error:", error);
+        console.log("Barcode not detected:", error);
 
-        ocrStatus.textContent = "OCR recognition error.";
-    } finally {
-        ocrRunning = false;
+        return "";
     }
 }
 
 // =========================================
-// 13. START CAMERA SCANNING
+// 13. CHECK OCR TEXT
 // =========================================
 
-async function startScanning() {
-    if (scanning) return;
+function checkOCR(text) {
+    if (!selectedProduct) return;
 
-    if (!selectedProduct) {
-        cameraMessage.textContent = "Product data is not available.";
+    const detected = normalizeText(text);
+
+    // Product Code
+    const codeFound = detected.includes(normalizeText(selectedProduct.productCode));
+
+    setStatus(productCodeStatus, codeFound ? "PASS" : "CHECK", codeFound ? "MATCH" : "NOT DETECTED");
+
+    // Product
+    const productFound = detected.includes(normalizeText(selectedProduct.product));
+
+    setStatus(productStatus, productFound ? "PASS" : "CHECK", productFound ? "MATCH" : "NOT DETECTED");
+
+    // Description
+    const descriptionWords = selectedProduct.description.toUpperCase().match(/[A-Z0-9]+/g) || [];
+
+    const importantWords = descriptionWords.filter((word) => word.length >= 3);
+
+    const descriptionFound =
+        importantWords.length > 0 && importantWords.every((word) => detected.includes(normalizeText(word)));
+
+    setStatus(descriptionStatus, descriptionFound ? "PASS" : "CHECK", descriptionFound ? "MATCH" : "NOT DETECTED");
+
+    // Size
+    const sizeParts = selectedProduct.size.match(/[A-Za-z0-9]+/g) || [];
+
+    const sizeFound = sizeParts.length > 0 && sizeParts.every((part) => detected.includes(normalizeText(part)));
+
+    setStatus(sizeStatus, sizeFound ? "PASS" : "CHECK", sizeFound ? "MATCH" : "NOT DETECTED");
+}
+
+// =========================================
+// 14. CHECK BARCODE
+// =========================================
+
+function checkBarcode(barcode) {
+    if (!barcode) {
+        setStatus(barcodeStatus, "CHECK", "NOT DETECTED");
 
         return;
     }
 
+    detectedBarcode = String(barcode).trim();
+
+    const expectedBarcode = String(selectedProduct.barcode).trim();
+
+    const matched = detectedBarcode === expectedBarcode;
+
+    barcodeElement.textContent = detectedBarcode;
+
+    setStatus(barcodeStatus, matched ? "PASS" : "FAIL", matched ? "MATCH" : "WRONG BARCODE");
+}
+
+// =========================================
+// 15. OVERALL RESULT
+// =========================================
+
+function updateOverallResult() {
+    const states = [
+        productCodeStatus.textContent,
+        productStatus.textContent,
+        descriptionStatus.textContent,
+        sizeStatus.textContent,
+        barcodeStatus.textContent,
+    ];
+
+    if (states.includes("WRONG BARCODE")) {
+        overallResult.textContent = "FAIL";
+        overallResult.style.background = "#991b1b";
+        return;
+    }
+
+    if (states.every((state) => state === "MATCH")) {
+        overallResult.textContent = "PASS";
+        overallResult.style.background = "#166534";
+        return;
+    }
+
+    overallResult.textContent = "CHECK";
+    overallResult.style.background = "#92400e";
+}
+
+// =========================================
+// 16. START RECOGNITION
+// =========================================
+
+async function analyzeImage() {
+    if (!capturedImage || ocrRunning) return;
+
+    if (!selectedProduct) {
+        ocrStatus.textContent = "Product data is missing.";
+        return;
+    }
+
+    ocrRunning = true;
+
+    analyzeButton.disabled = true;
+    captureButton.disabled = true;
+
+    resetResults();
+
     try {
-        startButton.disabled = true;
+        ocrStatus.textContent = "Starting recognition...";
 
-        cameraStatus.textContent = "Starting camera...";
-
-        cameraMessage.textContent = "Please allow camera access.";
-
-        resetResults();
-
-        // Load OCR
+        // Load OCR engine
         await initializeOCR();
 
-        // Initialize barcode reader
-        scanner = new BrowserMultiFormatReader();
+        // OCR recognition
+        ocrStatus.textContent = "Reading label text...";
 
-        // Request rear camera
-        const constraints = {
-            audio: false,
-            video: {
-                facingMode: {
-                    ideal: "environment",
-                },
-            },
-        };
+        const ocrResult = await ocrWorker.recognize(capturedImage);
 
-        scannerControls = await scanner.decodeFromConstraints(constraints, camera, (result, error) => {
-            if (result && scanning) {
-                const barcode = result.getText();
+        const text = ocrResult.data.text || "";
 
-                checkBarcode(barcode);
-            }
-        });
+        ocrText.textContent = text || "No text detected.";
 
-        scanning = true;
+        checkOCR(text);
 
-        cameraStatus.textContent = "Camera is running.";
+        // Barcode recognition
+        ocrStatus.textContent = "Reading barcode...";
 
-        cameraMessage.textContent = "Keep the label inside the camera frame.";
+        const barcode = await readBarcode(capturedImage);
 
-        stopButton.disabled = false;
+        checkBarcode(barcode);
 
-        // OCR every 2.5 seconds
-        ocrTimer = setInterval(() => {
-            runOCR();
-        }, 2500);
+        // Final result
+        updateOverallResult();
 
-        // First OCR scan
-        runOCR();
+        ocrStatus.textContent = "Recognition completed.";
     } catch (error) {
         console.error(error);
 
-        cameraStatus.textContent = "Cannot start camera.";
+        ocrStatus.textContent = "Recognition error: " + error.message;
+    } finally {
+        ocrRunning = false;
 
-        cameraMessage.textContent = error.message || "Please check camera permission and HTTPS.";
+        analyzeButton.disabled = false;
+        captureButton.disabled = false;
+    }
+}
 
+// =========================================
+// 17. RETAKE PHOTO
+// =========================================
+
+function retakePhoto() {
+    capturedImage = null;
+
+    previewImage.src = "";
+    previewImage.hidden = true;
+
+    previewPlaceholder.hidden = false;
+
+    analyzeButton.disabled = true;
+    retakeButton.disabled = true;
+
+    resetResults();
+
+    cameraMessage.textContent = "Take another photo of the label.";
+
+    cameraStatus.textContent = cameraStream ? "Camera is ready." : "Camera stopped.";
+
+    if (!cameraStream) {
         startButton.disabled = false;
-
-        stopButton.disabled = true;
     }
 }
 
 // =========================================
-// 14. STOP CAMERA SCANNING
+// 18. BUTTON EVENTS
 // =========================================
 
-function stopScanning() {
-    scanning = false;
+startButton.addEventListener("click", openCamera);
 
-    if (ocrTimer) {
-        clearInterval(ocrTimer);
-        ocrTimer = null;
-    }
+captureButton.addEventListener("click", capturePhoto);
 
-    if (scannerControls) {
-        scannerControls.stop();
-        scannerControls = null;
-    }
+retakeButton.addEventListener("click", retakePhoto);
 
-    if (camera.srcObject) {
-        camera.srcObject.getTracks().forEach((track) => track.stop());
-
-        camera.srcObject = null;
-    }
-
-    cameraStatus.textContent = "Camera stopped.";
-
-    cameraMessage.textContent = "Press START SCANNING to scan again.";
-
-    startButton.disabled = false;
-    stopButton.disabled = true;
-}
+analyzeButton.addEventListener("click", analyzeImage);
 
 // =========================================
-// 15. BUTTON EVENTS
+// 19. INITIALIZE
 // =========================================
 
-startButton.addEventListener("click", startScanning);
-
-stopButton.addEventListener("click", stopScanning);
-
-// =========================================
-// 16. INITIALIZE APPLICATION
-// =========================================
-
-stopButton.disabled = true;
+captureButton.disabled = true;
+retakeButton.disabled = true;
+analyzeButton.disabled = true;
 
 resetResults();
 
 loadProducts();
 
 // Stop camera when leaving the page
-window.addEventListener("pagehide", stopScanning);
+window.addEventListener("pagehide", stopCamera);
