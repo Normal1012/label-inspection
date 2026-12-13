@@ -237,43 +237,67 @@ function stopCamera() {
 // =========================================
 
 function capturePhoto() {
-    if (!cameraStream || !camera.videoWidth) {
-        cameraMessage.textContent = "Camera is not ready.";
-
+    if (!camera.videoWidth || !camera.videoHeight) {
+        alert("Camera chưa sẵn sàng!");
         return;
     }
 
+    const videoRect = camera.getBoundingClientRect();
+    const frame = document.querySelector(".scan-frame");
+    const frameRect = frame.getBoundingClientRect();
+
+    // Kích thước video gốc
+    const videoWidth = camera.videoWidth;
+    const videoHeight = camera.videoHeight;
+
+    // Tính tỷ lệ hiển thị của video (object-fit: cover)
+    const scale = Math.max(videoRect.width / videoWidth, videoRect.height / videoHeight);
+
+    const renderedWidth = videoWidth * scale;
+    const renderedHeight = videoHeight * scale;
+
+    // Phần video bị che do object-fit: cover
+    const offsetX = (renderedWidth - videoRect.width) / 2;
+    const offsetY = (renderedHeight - videoRect.height) / 2;
+
+    // Tọa độ khung xanh quy đổi về ảnh gốc
+    let sourceX = (frameRect.left - videoRect.left + offsetX) / scale;
+
+    let sourceY = (frameRect.top - videoRect.top + offsetY) / scale;
+
+    let sourceWidth = frameRect.width / scale;
+    let sourceHeight = frameRect.height / scale;
+
+    // Giới hạn vùng cắt trong ảnh gốc
+    sourceX = Math.max(0, sourceX);
+    sourceY = Math.max(0, sourceY);
+
+    sourceWidth = Math.min(sourceWidth, videoWidth - sourceX);
+    sourceHeight = Math.min(sourceHeight, videoHeight - sourceY);
+
+    // Tạo ảnh chỉ chứa vùng trong khung xanh
     const canvas = document.createElement("canvas");
 
-    const maxWidth = 1920;
+    canvas.width = Math.round(sourceWidth);
+    canvas.height = Math.round(sourceHeight);
 
-    const scale = Math.min(1, maxWidth / camera.videoWidth);
+    const ctx = canvas.getContext("2d");
 
-    canvas.width = Math.round(camera.videoWidth * scale);
+    ctx.drawImage(camera, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, canvas.width, canvas.height);
 
-    canvas.height = Math.round(camera.videoHeight * scale);
-
-    const context = canvas.getContext("2d");
-
-    context.drawImage(camera, 0, 0, canvas.width, canvas.height);
-
+    // Lưu ảnh đã cắt để nhận diện
     capturedImage = canvas;
 
-    // Display captured image
     previewImage.src = canvas.toDataURL("image/jpeg", 0.95);
+    previewImage.style.display = "block";
+    previewPlaceholder.style.display = "none";
 
-    previewImage.hidden = false;
-    previewPlaceholder.hidden = true;
-
-    // Enable next actions
     analyzeButton.disabled = false;
     retakeButton.disabled = false;
 
-    cameraMessage.textContent = "Photo captured successfully. Check the preview below.";
-
-    cameraStatus.textContent = "Photo captured.";
-
     resetResults();
+
+    cameraMessage.textContent = "Đã chụp vùng tem 244 x 15 mm. Hãy kiểm tra ảnh trước khi nhận diện.";
 }
 
 // =========================================

@@ -71,15 +71,19 @@ h2 {
 
 .scan-frame {
     position: absolute;
-    width: 85%;
-    height: 65%;
+    width: 94%;
+    aspect-ratio: 244 / 15;
+    height: auto;
+
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    pointer-events: none;
-    border: 1px solid rgba(255, 255, 255, 0.35);
-}
 
+    border: 2px solid #00ff66;
+    box-sizing: border-box;
+    pointer-events: none;
+    z-index: 5;
+}
 .corner {
     position: absolute;
     width: 25px;
