@@ -5,166 +5,165 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#101827">
-
     <title>Label Inspection</title>
-
     <link rel="stylesheet" href="style.css">
 </head>
 
 <body>
-
-    <div class="container">
-
+    <main class="container">
         <header>
             <h1>LABEL INSPECTION</h1>
-            <p class="subtitle">
-                Product Label OCR & Barcode Inspection
-            </p>
+            <p class="subtitle">Label OCR & Barcode Verification</p>
         </header>
 
-        <!-- CAMERA SECTION -->
         <section class="panel">
-
-            <h2>1. Camera</h2>
-
-            <div class="camera-wrapper">
-
-                <video id="camera" autoplay muted playsinline>
-                </video>
-
-                <!-- Alignment frame -->
-                <div class="scan-frame">
-                    <span class="corner top-left"></span>
-                    <span class="corner top-right"></span>
-                    <span class="corner bottom-left"></span>
-                    <span class="corner bottom-right"></span>
-                    <div class="frame-label">ĐẶT TEM VÀO KHUNG</div>
-                </div>
-
-            </div>
-
-            <p id="cameraStatus" class="camera-status">
-                Camera chưa được bật.
-            </p>
+            <h2>1. Chọn nguồn ảnh</h2>
 
             <div class="button-group">
-
-                <button id="startButton">
-                    MỞ CAMERA
+                <button id="startCameraButton" class="primary-button">
+                    Mở Camera
                 </button>
 
-                <button id="captureButton" disabled>
-                    CHỤP ẢNH
+                <button id="uploadButton" class="secondary-button">
+                    Upload ảnh
                 </button>
-
             </div>
 
-            <button id="retakeButton" class="secondary-button" disabled>
-                CHỤP LẠI
-            </button>
+            <input type="file" id="fileInput" accept="image/*" hidden>
 
-            <p id="cameraMessage">
-                Mở camera và căn chỉnh tem vào khung trước khi chụp.
+            <div id="cameraArea" class="camera-area" hidden>
+                <video id="camera" autoplay playsinline muted></video>
+
+                <div class="button-group">
+                    <button id="captureButton" class="success-button">
+                        Chụp ảnh
+                    </button>
+
+                    <button id="stopCameraButton" class="secondary-button">
+                        Tắt camera
+                    </button>
+                </div>
+            </div>
+
+            <p id="cameraMessage" class="message">
+                Chọn Camera hoặc Upload ảnh để bắt đầu.
             </p>
-
         </section>
 
+        <section class="panel" id="editorPanel" hidden>
+            <h2>2. Điều chỉnh vùng nhận diện</h2>
 
-        <!-- IMAGE PREVIEW SECTION -->
-        <section class="panel">
+            <p class="help-text">
+                Kéo khung xanh để di chuyển. Kéo các góc hoặc cạnh để thay đổi kích thước.
+                Căn khung bao quanh toàn bộ tem.
+            </p>
 
-            <h2>2. Ảnh tem đã chụp</h2>
+            <div class="image-editor" id="imageEditor">
+                <img id="sourceImage" alt="Ảnh gốc cần nhận diện">
+
+                <div id="cropBox" class="crop-box">
+                    <span class="crop-label">VÙNG NHẬN DIỆN</span>
+
+                    <span class="handle handle-nw" data-handle="nw"></span>
+                    <span class="handle handle-n" data-handle="n"></span>
+                    <span class="handle handle-ne" data-handle="ne"></span>
+                    <span class="handle handle-e" data-handle="e"></span>
+                    <span class="handle handle-se" data-handle="se"></span>
+                    <span class="handle handle-s" data-handle="s"></span>
+                    <span class="handle handle-sw" data-handle="sw"></span>
+                    <span class="handle handle-w" data-handle="w"></span>
+                </div>
+            </div>
+
+            <div class="button-group">
+                <button id="resetCropButton" class="secondary-button">
+                    Reset khung
+                </button>
+
+                <button id="confirmCropButton" class="success-button">
+                    Xác nhận vùng cắt
+                </button>
+            </div>
+
+            <p id="cropMessage" class="message">
+                Khung mặc định theo tỷ lệ tem 244 × 15 mm.
+            </p>
+        </section>
+
+        <section class="panel" id="previewPanel" hidden>
+            <h2>3. Kiểm tra ảnh đã cắt</h2>
 
             <div class="preview-wrapper">
-
-                <img id="previewImage" alt="Ảnh tem đã chụp" hidden>
-
-                <div id="previewPlaceholder">
-                    <p>Chưa có ảnh tem.</p>
-                </div>
-
+                <canvas id="cropPreview"></canvas>
             </div>
 
-            <button id="analyzeButton" disabled>
-                BẮT ĐẦU NHẬN DIỆN
-            </button>
+            <p id="imageInfo" class="message"></p>
 
-            <p id="ocrStatus">
-                Đang chờ ảnh.
-            </p>
+            <div class="button-group">
+                <button id="editAgainButton" class="secondary-button">
+                    Chỉnh lại vùng
+                </button>
 
+                <button id="analyzeButton" class="primary-button">
+                    Nhận diện
+                </button>
+            </div>
         </section>
 
+        <section class="panel" id="resultPanel">
+            <h2>4. Kết quả kiểm tra</h2>
 
-        <!-- INSPECTION RESULT -->
-        <section class="panel">
-
-            <h2>3. Inspection Result</h2>
-
-            <div id="overallResult">
+            <div id="overallResult" class="overall pending">
                 WAITING
             </div>
 
             <div class="result-row">
-                <span class="result-label">Product Code</span>
-                <span id="productCode" class="result-value">-</span>
+                <span>Product Code</span>
+                <strong id="productCodeResult">-</strong>
                 <span id="productCodeStatus" class="status pending">WAITING</span>
             </div>
 
             <div class="result-row">
-                <span class="result-label">Product</span>
-                <span id="product" class="result-value">-</span>
+                <span>Product</span>
+                <strong id="productResult">-</strong>
                 <span id="productStatus" class="status pending">WAITING</span>
             </div>
 
             <div class="result-row">
-                <span class="result-label">Description</span>
-                <span id="description" class="result-value">-</span>
+                <span>Description</span>
+                <strong id="descriptionResult">-</strong>
                 <span id="descriptionStatus" class="status pending">WAITING</span>
             </div>
 
             <div class="result-row">
-                <span class="result-label">Size</span>
-                <span id="size" class="result-value">-</span>
+                <span>Size</span>
+                <strong id="sizeResult">-</strong>
                 <span id="sizeStatus" class="status pending">WAITING</span>
             </div>
 
             <div class="result-row">
-                <span class="result-label">Barcode</span>
-                <span id="barcode" class="result-value">-</span>
+                <span>Barcode</span>
+                <strong id="barcodeResult">-</strong>
                 <span id="barcodeStatus" class="status pending">WAITING</span>
             </div>
 
+            <h3>Sản phẩm đối chiếu</h3>
+            <pre id="expectedProduct">Chưa có sản phẩm được xác định.</pre>
+
+            <h3>Nội dung OCR đọc được</h3>
+            <pre id="ocrText">Chưa thực hiện nhận diện.</pre>
+
+            <p id="ocrStatus" class="message"></p>
         </section>
 
-
-        <!-- OCR TEXT -->
         <section class="panel">
-
-            <h2>4. OCR Recognition</h2>
-
-            <div id="ocrText">
-                Nội dung nhận diện sẽ xuất hiện ở đây.
-            </div>
-
+            <button id="newScanButton" class="secondary-button">
+                Bắt đầu kiểm tra ảnh mới
+            </button>
         </section>
-
-
-        <!-- EXPECTED DATA -->
-        <section class="panel">
-
-            <h2>5. Standard Product Information</h2>
-
-            <div id="expectedProduct">
-                Đang tải dữ liệu sản phẩm...
-            </div>
-
-        </section>
-
-    </div>
+    </main>
 
     <script type="module" src="script.js"></script>
-
 </body>
 
 </html>
