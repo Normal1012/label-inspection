@@ -67,7 +67,6 @@ let productCodeMatch = null;
 let ocrWorker = null;
 let barcodeReader = null;
 
-let detectedBarcode = "";
 let isAnalyzing = false;
 
 // Crop selection uses percentages of the displayed image.
