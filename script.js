@@ -192,10 +192,11 @@ fileInput.addEventListener("change", (event) => {
     const reader = new FileReader();
 
     reader.onload = () => {
-        loadImageForEditing(reader.result);
+    loadImageForEditing(reader.result);
 
-        ("Đã tải ảnh lên. Hãy điều chỉnh vùng nhận diện.");
-    };
+    cameraMessage.textContent =
+        "Đã tải ảnh lên. Hãy điều chỉnh vùng nhận diện.";
+ };
 
     reader.onerror = () => {
         alert("Không thể đọc file ảnh.");
