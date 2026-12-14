@@ -62,7 +62,8 @@ let croppedCanvas = null;
 
 let products = [];
 let selectedProduct = null;
-
+let detectedBarcode = "";
+let productCodeMatch = null;
 let ocrWorker = null;
 let barcodeReader = null;
 
@@ -559,25 +560,273 @@ function normalizeBarcode(value) {
 // 15. FIND PRODUCT
 // ========================================
 
-function findProductByBarcode(barcode) {
-    const detected = normalizeBarcode(barcode);
 
-    if (!detected) return null;
+/* =========================================
+   PRODUCT CODE OCR SMART MATCHING
+   FORMAT:
+   4 DIGITS + 2-4 LETTERS + 98 OR 120
 
-    return products.find((product) => normalizeBarcode(product.barcode) === detected) || null;
+   Examples:
+   8702WI98
+   8703CHA98
+   8702TCHO98
+   8702WI120
+========================================= */
+
+// Cấu trúc mã sản phẩm chính thức
+const PRODUCT_CODE_PATTERN =
+    /^\d{4}[A-Z]{2,4}(?:98|120)$/;
+
+
+// OCR nhầm chữ thành số
+const OCR_TO_DIGIT = {
+    "O": "0",
+    "Q": "0",
+    "D": "0",
+    "I": "1",
+    "L": "1",
+    "Z": "2",
+    "S": "5",
+    "G": "6",
+    "B": "8"
+};
+
+// OCR nhầm số thành chữ
+const OCR_TO_LETTER = {
+    "0": "O",
+    "1": "I",
+    "2": "Z",
+    "5": "S",
+    "6": "G",
+    "8": "B"
+};
+
+
+// Làm sạch dữ liệu OCR
+function cleanOCRCodeText(text) {
+    return String(text || "")
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, "");
 }
 
-function findProductByCode(text) {
-    const detected = normalizeText(text);
 
-    return (
-        products.find((product) => {
-            const code = normalizeText(product.productCode);
-
-            return code && detected.includes(code);
-        }) || null
+// Kiểm tra cấu trúc mã
+function isValidProductCode(code) {
+    return PRODUCT_CODE_PATTERN.test(
+        String(code || "").toUpperCase()
     );
 }
+
+
+// So sánh mã OCR với mã chuẩn trong database
+function compareProductCodeOCR(ocrCode, expectedCode) {
+
+    const detected = cleanOCRCodeText(ocrCode);
+    const expected = String(expectedCode || "").toUpperCase();
+
+    if (!isValidProductCode(expected)) {
+        return null;
+    }
+
+    // Không sửa mã nếu khác chiều dài
+    if (detected.length !== expected.length) {
+        return null;
+    }
+
+    let corrections = 0;
+
+    for (let i = 0; i < expected.length; i++) {
+
+        const actualChar = detected[i];
+        const expectedChar = expected[i];
+
+        // Khớp chính xác
+        if (actualChar === expectedChar) {
+            continue;
+        }
+
+        // Vị trí 1-4: bắt buộc là số
+        if (i < 4) {
+
+            if (OCR_TO_DIGIT[actualChar] === expectedChar) {
+                corrections++;
+                continue;
+            }
+
+            return null;
+        }
+
+        // Xác định vị trí phần chữ
+        const suffixLength = expected.endsWith("120") ? 3 : 2;
+        const letterEnd = expected.length - suffixLength;
+
+        // Phần chữ: chỉ chấp nhận A-Z
+        if (i >= 4 && i < letterEnd) {
+
+            if (OCR_TO_LETTER[actualChar] === expectedChar) {
+                corrections++;
+                continue;
+            }
+
+            return null;
+        }
+
+        // Phần đuôi: bắt buộc phải khớp số chính xác
+        // Không cho phép O98 hoặc 098
+        if (i >= letterEnd) {
+            return null;
+        }
+    }
+
+    // Không tự sửa quá 1 ký tự
+    if (corrections > 1) {
+        return null;
+    }
+
+    return {
+        code: expected,
+        corrections: corrections
+    };
+}
+
+
+// Nhận diện mã sản phẩm từ nội dung OCR
+function matchProductCode(ocrText, productList) {
+
+    const validProducts = productList.filter(product =>
+        isValidProductCode(product.productCode)
+    );
+
+    const lines = String(ocrText || "")
+        .toUpperCase()
+        .split(/\r?\n/);
+
+    const textGroups = [];
+
+    lines.forEach(line => {
+
+        // Giữ nguyên từng cụm ký tự
+        const cleaned = cleanOCRCodeText(line);
+
+        if (cleaned) {
+            textGroups.push(cleaned);
+        }
+
+        // Tách các cụm OCR
+        const tokens = line.match(/[A-Z0-9]+/g) || [];
+
+        tokens.forEach(token => {
+            textGroups.push(cleanOCRCodeText(token));
+        });
+    });
+
+    const matches = [];
+
+    validProducts.forEach(product => {
+
+        const expectedCode = product.productCode.toUpperCase();
+        const codeLength = expectedCode.length;
+
+        textGroups.forEach(group => {
+
+            if (group.length < codeLength) return;
+
+            for (
+                let i = 0;
+                i <= group.length - codeLength;
+                i++
+            ) {
+
+                const candidate = group.substring(
+                    i,
+                    i + codeLength
+                );
+
+                const result = compareProductCodeOCR(
+                    candidate,
+                    expectedCode
+                );
+
+                if (result) {
+                    matches.push({
+                        product: product,
+                        code: result.code,
+                        corrections: result.corrections
+                    });
+                }
+            }
+        });
+    });
+
+    if (matches.length === 0) {
+        return {
+            product: null,
+            code: null,
+            corrections: 0,
+            status: "NOT_FOUND"
+        };
+    }
+
+    // Loại bỏ kết quả trùng mã
+    const uniqueMatches = new Map();
+
+    matches.forEach(match => {
+
+        const previous = uniqueMatches.get(match.code);
+
+        if (
+            !previous ||
+            match.corrections < previous.corrections
+        ) {
+            uniqueMatches.set(match.code, match);
+        }
+    });
+
+    const results = [...uniqueMatches.values()];
+
+    // Ưu tiên mã cần ít sửa nhất
+    const bestScore = Math.min(
+        ...results.map(item => item.corrections)
+    );
+
+    const bestMatches = results.filter(
+        item => item.corrections === bestScore
+    );
+
+    // Nhiều mã cùng phù hợp: không tự chọn
+    if (bestMatches.length !== 1) {
+        return {
+            product: null,
+            code: null,
+            corrections: 0,
+            status: "AMBIGUOUS",
+            candidates: bestMatches.map(item => item.code)
+        };
+    }
+
+    const best = bestMatches[0];
+
+    return {
+        product: best.product,
+        code: best.code,
+        corrections: best.corrections,
+        status: best.corrections === 0
+            ? "EXACT"
+            : "CORRECTED"
+    };
+}
+
+
+// Hàm tương thích với code cũ
+function findProductByCode(text) {
+
+    const result = matchProductCode(text, products);
+
+    productCodeMatch = result;
+
+    return result.product;
+}
+
 
 // ========================================
 // 16. DISPLAY PRODUCT
