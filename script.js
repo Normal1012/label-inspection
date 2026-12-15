@@ -1,4 +1,5 @@
 import { createWorker } from "https://cdn.jsdelivr.net/npm/tesseract.js@5/+esm";
+
 import { BrowserMultiFormatReader } from "https://esm.sh/@zxing/browser@0.1.5";
 
 // ========================================
@@ -30,6 +31,7 @@ const editAgainButton = document.getElementById("editAgainButton");
 const analyzeButton = document.getElementById("analyzeButton");
 
 const overallResult = document.getElementById("overallResult");
+
 const productCodeResult = document.getElementById("productCodeResult");
 const productResult = document.getElementById("productResult");
 const descriptionResult = document.getElementById("descriptionResult");
@@ -45,6 +47,7 @@ const barcodeStatus = document.getElementById("barcodeStatus");
 const expectedProduct = document.getElementById("expectedProduct");
 const ocrText = document.getElementById("ocrText");
 const ocrStatus = document.getElementById("ocrStatus");
+
 const newScanButton = document.getElementById("newScanButton");
 
 // ========================================
@@ -54,7 +57,7 @@ const newScanButton = document.getElementById("newScanButton");
 const LABEL_RATIO = 244 / 15;
 
 let cameraStream = null;
-let originalImageUrl = "";
+let originalImageUrl = null;
 let croppedCanvas = null;
 
 let products = [];
@@ -62,28 +65,27 @@ let selectedProduct = null;
 
 let ocrWorker = null;
 let barcodeReader = null;
-let detectedBarcode = "";
 
+let detectedBarcode = "";
 let isAnalyzing = false;
 
+// Crop selection uses percentages of the displayed image.
 let cropRect = {
-    x: 0,
-    y: 0,
-    width: 0,
-    height: 0,
+    x: 5,
+    y: 40,
+    w: 90,
+    h: 10,
 };
 
 let pointerOperation = null;
 
 // ========================================
-// 3. LOAD PRODUCTS DATABASE
+// 3. LOAD PRODUCT DATABASE
 // ========================================
 
 async function loadProducts() {
     try {
-        const response = await fetch("./products.json", {
-            cache: "no-store",
-        });
+        const response = await fetch("./products.json");
 
         if (!response.ok) {
             throw new Error("Cannot load products.json");
@@ -97,11 +99,12 @@ async function loadProducts() {
 
         console.log("Products loaded:", products);
     } catch (error) {
-        console.error("Load products error:", error);
-
-        cameraMessage.textContent = "Không tải được products.json. Hãy kiểm tra file dữ liệu.";
+        console.error(error);
+        cameraMessage.textContent = "Không tải được products.json. Hãy kiểm tra file trên GitHub.";
     }
 }
+
+loadProducts();
 
 // ========================================
 // 4. CAMERA
@@ -113,27 +116,21 @@ async function startCamera() {
 
         cameraStream = await navigator.mediaDevices.getUserMedia({
             video: {
-                facingMode: {
-                    ideal: "environment",
-                },
+                facingMode: { ideal: "environment" },
+                width: { ideal: 1920 },
+                height: { ideal: 1080 },
             },
             audio: false,
         });
 
         camera.srcObject = cameraStream;
-
-        cameraArea.hidden = false;
-
         await camera.play();
 
-        captureButton.disabled = false;
-        stopCameraButton.disabled = false;
-
-        cameraMessage.textContent = "Camera đã sẵn sàng. Đặt tem vào khung hình.";
+        cameraArea.hidden = false;
+        cameraMessage.textContent = "Camera đã sẵn sàng. Đưa tem vào khung hình rồi chụp.";
     } catch (error) {
-        console.error("Camera error:", error);
-
-        cameraMessage.textContent = "Không thể mở camera. Hãy kiểm tra quyền truy cập camera.";
+        console.error(error);
+        cameraMessage.textContent = "Không thể mở camera. Hãy kiểm tra quyền truy cập camera và sử dụng HTTPS.";
     }
 }
 
@@ -144,247 +141,233 @@ function stopCamera() {
     }
 
     camera.srcObject = null;
-
-    captureButton.disabled = true;
-    stopCameraButton.disabled = true;
 }
 
-// ========================================
-// 5. CAPTURE CAMERA
-// ========================================
-
-function captureImage() {
+function capturePhoto() {
     if (!camera.videoWidth || !camera.videoHeight) {
-        cameraMessage.textContent = "Camera chưa sẵn sàng.";
+        alert("Camera chưa sẵn sàng.");
         return;
     }
 
     const canvas = document.createElement("canvas");
-
     canvas.width = camera.videoWidth;
     canvas.height = camera.videoHeight;
 
     const ctx = canvas.getContext("2d");
-
     ctx.drawImage(camera, 0, 0, canvas.width, canvas.height);
 
-    canvas.toBlob(
-        (blob) => {
-            if (!blob) return;
+    loadImageForEditing(canvas.toDataURL("image/jpeg", 0.95));
+    cameraMessage.textContent = "Đã chụp ảnh gốc. Hãy điều chỉnh vùng nhận diện.";
 
-            const file = new File([blob], "camera-capture.jpg", {
-                type: "image/jpeg",
-            });
-
-            loadImageFile(file);
-        },
-        "image/jpeg",
-        0.95
-    );
+    stopCamera();
 }
 
 // ========================================
-// 6. UPLOAD IMAGE
+// 5. UPLOAD IMAGE
 // ========================================
 
 function uploadImage() {
+    // Reset input để có thể chọn lại đúng file vừa upload.
     fileInput.value = "";
     fileInput.click();
 }
 
-function loadImageFile(file) {
-    if (!file || !file.type.startsWith("image/")) {
-        cameraMessage.textContent = "Vui lòng chọn một file hình ảnh.";
+fileInput.addEventListener("change", (event) => {
+    const file = event.target.files[0];
+
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+        alert("Vui lòng chọn file hình ảnh.");
         return;
     }
 
     const reader = new FileReader();
 
-    reader.onload = (event) => {
-        originalImageUrl = event.target.result;
-
-        sourceImage.onload = () => {
-            showImageEditor();
-        };
-
-        sourceImage.src = originalImageUrl;
-
-        cameraMessage.textContent = "Đã tải ảnh lên thành công.";
+    reader.onload = () => {
+        loadImageForEditing(reader.result);
+        cameraMessage.textContent = "Đã tải ảnh lên. Hãy điều chỉnh vùng nhận diện.";
     };
 
     reader.onerror = () => {
-        cameraMessage.textContent = "Không thể đọc file ảnh.";
+        alert("Không thể đọc file ảnh.");
     };
 
     reader.readAsDataURL(file);
-}
+});
 
 // ========================================
-// 7. SHOW IMAGE EDITOR
+// 6. LOAD IMAGE INTO EDITOR
 // ========================================
 
-function showImageEditor() {
+function loadImageForEditing(imageUrl) {
     stopCamera();
 
-    cameraArea.hidden = true;
-    editorPanel.hidden = false;
-    previewPanel.hidden = true;
+    originalImageUrl = imageUrl;
 
-    resetDefaultCrop();
+    sourceImage.onload = () => {
+        editorPanel.hidden = false;
+        previewPanel.hidden = true;
 
-    cropMessage.textContent = "Điều chỉnh khung cắt để bao quanh tem.";
+        resetCrop();
+        resetResults();
+
+        requestAnimationFrame(() => {
+            setDefaultCrop();
+            updateCropBox();
+        });
+
+        editorPanel.scrollIntoView({
+            behavior: "smooth",
+            block: "start",
+        });
+    };
+
+    sourceImage.onerror = () => {
+        alert("Không thể mở ảnh. Hãy thử ảnh khác.");
+    };
+
+    sourceImage.src = imageUrl;
 }
 
-function resetDefaultCrop() {
+// ========================================
+// 7. DEFAULT CROP AREA
+// ========================================
+
+function setDefaultCrop() {
     const imageWidth = sourceImage.naturalWidth;
     const imageHeight = sourceImage.naturalHeight;
 
     if (!imageWidth || !imageHeight) return;
 
-    let width;
-    let height;
+    let width = 90;
+    let height = (((width / 100) * (imageWidth / imageHeight)) / LABEL_RATIO) * 100;
 
-    const imageRatio = imageWidth / imageHeight;
-
-    if (imageRatio >= LABEL_RATIO) {
-        width = imageWidth * 0.8;
-        height = width / LABEL_RATIO;
-    } else {
-        height = imageHeight * 0.8;
-        width = height * LABEL_RATIO;
-    }
-
-    if (width > imageWidth) {
-        width = imageWidth;
-        height = width / LABEL_RATIO;
-    }
-
-    if (height > imageHeight) {
-        height = imageHeight;
-        width = height * LABEL_RATIO;
+    if (height > 75) {
+        height = 75;
+        width = (height / 100) * (imageHeight / imageWidth) * LABEL_RATIO * 100;
     }
 
     cropRect = {
-        x: (imageWidth - width) / 2,
-        y: (imageHeight - height) / 2,
-        width,
-        height,
+        x: (100 - width) / 2,
+        y: (100 - height) / 2,
+        w: width,
+        h: height,
     };
 
-    renderCropBox();
+    updateCropBox();
 }
 
 function resetCrop() {
-    resetDefaultCrop();
-}
-
-// ========================================
-// 8. CROP BOX DISPLAY
-// ========================================
-
-function renderCropBox() {
-    const displayWidth = sourceImage.clientWidth;
-    const displayHeight = sourceImage.clientHeight;
-
-    const scaleX = displayWidth / sourceImage.naturalWidth;
-    const scaleY = displayHeight / sourceImage.naturalHeight;
-
-    cropBox.style.left = `${cropRect.x * scaleX}px`;
-    cropBox.style.top = `${cropRect.y * scaleY}px`;
-
-    cropBox.style.width = `${cropRect.width * scaleX}px`;
-
-    cropBox.style.height = `${cropRect.height * scaleY}px`;
-}
-
-// ========================================
-// 9. CROP BOX POINTER EVENTS
-// ========================================
-
-function getPointerPosition(event) {
-    const rect = sourceImage.getBoundingClientRect();
-
-    const scaleX = sourceImage.naturalWidth / rect.width;
-    const scaleY = sourceImage.naturalHeight / rect.height;
-
-    return {
-        x: (event.clientX - rect.left) * scaleX,
-        y: (event.clientY - rect.top) * scaleY,
+    cropRect = {
+        x: 5,
+        y: 40,
+        w: 90,
+        h: 10,
     };
+
+    updateCropBox();
 }
 
-function startCropOperation(event) {
-    const handle = event.target.dataset.handle;
+// ========================================
+// 8. DISPLAY CROP BOX
+// ========================================
 
-    const position = getPointerPosition(event);
+function updateCropBox() {
+    cropBox.style.left = `${cropRect.x}%`;
+    cropBox.style.top = `${cropRect.y}%`;
+    cropBox.style.width = `${cropRect.w}%`;
+    cropBox.style.height = `${cropRect.h}%`;
+}
+
+// ========================================
+// 9. MOVE AND RESIZE CROP BOX
+// ========================================
+
+cropBox.addEventListener("pointerdown", (event) => {
+    const imageRect = sourceImage.getBoundingClientRect();
+
+    if (!imageRect.width || !imageRect.height) return;
+
+    const handle = event.target.closest("[data-handle]");
 
     pointerOperation = {
-        handle: handle || "move",
-        startX: position.x,
-        startY: position.y,
-        original: {
-            ...cropRect,
-        },
+        type: handle ? "resize" : "move",
+        direction: handle ? handle.dataset.handle : "",
+        startX: event.clientX,
+        startY: event.clientY,
+        original: { ...cropRect },
+        imageWidth: imageRect.width,
+        imageHeight: imageRect.height,
     };
 
     event.preventDefault();
-}
+    cropBox.setPointerCapture(event.pointerId);
+});
 
-function moveCropOperation(event) {
+cropBox.addEventListener("pointermove", (event) => {
     if (!pointerOperation) return;
 
-    const position = getPointerPosition(event);
+    const operation = pointerOperation;
 
-    const dx = position.x - pointerOperation.startX;
-    const dy = position.y - pointerOperation.startY;
+    const dx = ((event.clientX - operation.startX) / operation.imageWidth) * 100;
+    const dy = ((event.clientY - operation.startY) / operation.imageHeight) * 100;
 
-    const original = pointerOperation.original;
+    const original = operation.original;
 
-    let next = {
-        ...original,
-    };
-
-    if (pointerOperation.handle === "move") {
-        next.x = original.x + dx;
-        next.y = original.y + dy;
+    if (operation.type === "move") {
+        cropRect.x = clamp(original.x + dx, 0, 100 - original.w);
+        cropRect.y = clamp(original.y + dy, 0, 100 - original.h);
     } else {
-        const handle = pointerOperation.handle;
-
-        if (handle.includes("e")) {
-            next.width = original.width + dx;
-        }
-
-        if (handle.includes("w")) {
-            next.x = original.x + dx;
-            next.width = original.width - dx;
-        }
-
-        if (handle.includes("s")) {
-            next.height = original.height + dy;
-        }
-
-        if (handle.includes("n")) {
-            next.y = original.y + dy;
-            next.height = original.height - dy;
-        }
+        resizeCrop(original, operation.direction, dx, dy);
     }
 
-    if (next.width < 30 || next.height < 10) return;
+    updateCropBox();
+});
 
-    const maxWidth = sourceImage.naturalWidth;
-    const maxHeight = sourceImage.naturalHeight;
+cropBox.addEventListener("pointerup", () => {
+    pointerOperation = null;
+});
 
-    next.x = Math.max(0, Math.min(next.x, maxWidth - next.width));
+cropBox.addEventListener("pointercancel", () => {
+    pointerOperation = null;
+});
 
-    next.y = Math.max(0, Math.min(next.y, maxHeight - next.height));
+function resizeCrop(original, direction, dx, dy) {
+    let left = original.x;
+    let top = original.y;
+    let right = original.x + original.w;
+    let bottom = original.y + original.h;
 
-    cropRect = next;
+    const minWidth = 3;
+    const minHeight = 1;
 
-    renderCropBox();
+    if (direction.includes("w")) {
+        left = clamp(original.x + dx, 0, right - minWidth);
+    }
+
+    if (direction.includes("e")) {
+        right = clamp(original.x + original.w + dx, left + minWidth, 100);
+    }
+
+    if (direction.includes("n")) {
+        top = clamp(original.y + dy, 0, bottom - minHeight);
+    }
+
+    if (direction.includes("s")) {
+        bottom = clamp(original.y + original.h + dy, top + minHeight, 100);
+    }
+
+    cropRect = {
+        x: left,
+        y: top,
+        w: right - left,
+        h: bottom - top,
+    };
 }
 
-function stopCropOperation() {
-    pointerOperation = null;
+function clamp(value, min, max) {
+    return Math.min(Math.max(value, min), max);
 }
 
 // ========================================
@@ -392,90 +375,92 @@ function stopCropOperation() {
 // ========================================
 
 function confirmCrop() {
-    const canvas = document.createElement("canvas");
+    if (!sourceImage.complete || !sourceImage.naturalWidth) {
+        alert("Ảnh chưa sẵn sàng.");
+        return;
+    }
 
-    canvas.width = Math.round(cropRect.width);
-    canvas.height = Math.round(cropRect.height);
+    const imageWidth = sourceImage.naturalWidth;
+    const imageHeight = sourceImage.naturalHeight;
 
-    const ctx = canvas.getContext("2d");
+    const sx = Math.round((imageWidth * cropRect.x) / 100);
+    const sy = Math.round((imageHeight * cropRect.y) / 100);
+    const sw = Math.round((imageWidth * cropRect.w) / 100);
+    const sh = Math.round((imageHeight * cropRect.h) / 100);
 
-    ctx.drawImage(
-        sourceImage,
-        cropRect.x,
-        cropRect.y,
-        cropRect.width,
-        cropRect.height,
-        0,
-        0,
-        canvas.width,
-        canvas.height
-    );
+    if (sw < 10 || sh < 10) {
+        alert("Vùng cắt quá nhỏ. Hãy điều chỉnh lại.");
+        return;
+    }
 
-    croppedCanvas = canvas;
+    croppedCanvas = document.createElement("canvas");
+    croppedCanvas.width = sw;
+    croppedCanvas.height = sh;
 
-    cropPreview.width = canvas.width;
-    cropPreview.height = canvas.height;
+    const ctx = croppedCanvas.getContext("2d");
+    ctx.drawImage(sourceImage, sx, sy, sw, sh, 0, 0, sw, sh);
 
-    cropPreview.getContext("2d").drawImage(canvas, 0, 0);
+    cropPreview.width = sw;
+    cropPreview.height = sh;
+    cropPreview.getContext("2d").drawImage(croppedCanvas, 0, 0);
 
-    imageInfo.textContent = `Kích thước vùng cắt: ${canvas.width} × ${canvas.height} px`;
+    imageInfo.textContent = `Ảnh cắt: ${sw} × ${sh} pixels | Tỷ lệ: ${(sw / sh).toFixed(2)}:1`;
 
-    editorPanel.hidden = true;
     previewPanel.hidden = false;
+    previewPanel.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+    });
 
-    cropMessage.textContent = "Đã cắt ảnh thành công.";
+    cropMessage.textContent = "Đã xác nhận vùng ảnh. Kiểm tra ảnh bên dưới trước khi nhận diện.";
 }
 
 // ========================================
-// 11. CREATE OCR IMAGE
+// 11. CREATE ENLARGED OCR IMAGE
 // ========================================
 
 function createOcrImage(canvas) {
-    const maxDimension = 5000;
+    const scale = Math.min(4, 5000 / Math.max(canvas.width, canvas.height));
 
-    const scale = Math.min(4, maxDimension / Math.max(canvas.width, canvas.height));
+    const output = document.createElement("canvas");
+    output.width = Math.max(1, Math.round(canvas.width * scale));
+    output.height = Math.max(1, Math.round(canvas.height * scale));
 
-    const enlarged = document.createElement("canvas");
-
-    enlarged.width = Math.round(canvas.width * scale);
-    enlarged.height = Math.round(canvas.height * scale);
-
-    const ctx = enlarged.getContext("2d");
+    const ctx = output.getContext("2d", {
+        willReadFrequently: true,
+    });
 
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(canvas, 0, 0, output.width, output.height);
 
-    ctx.drawImage(canvas, 0, 0, enlarged.width, enlarged.height);
+    const imageData = ctx.getImageData(0, 0, output.width, output.height);
 
-    const imageData = ctx.getImageData(0, 0, enlarged.width, enlarged.height);
+    const pixels = imageData.data;
 
-    const data = imageData.data;
+    for (let i = 0; i < pixels.length; i += 4) {
+        const gray = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
 
-    for (let i = 0; i < data.length; i += 4) {
-        const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        const contrast = clamp((gray - 128) * 1.5 + 128, 0, 255);
 
-        const contrast = Math.max(0, Math.min(255, (gray - 128) * 1.4 + 128));
-
-        data[i] = contrast;
-        data[i + 1] = contrast;
-        data[i + 2] = contrast;
+        pixels[i] = contrast;
+        pixels[i + 1] = contrast;
+        pixels[i + 2] = contrast;
     }
 
     ctx.putImageData(imageData, 0, 0);
-
-    return enlarged;
+    return output;
 }
 
 // ========================================
-// 12. ROTATE IMAGE
+// 11B. IMAGE ROTATION
 // ========================================
 
 function rotateCanvas(canvas, degrees) {
-    if (degrees === 0) return canvas;
-
+    const normalized = ((degrees % 360) + 360) % 360;
     const rotated = document.createElement("canvas");
 
-    if (degrees === 90 || degrees === 270) {
+    if (normalized === 90 || normalized === 270) {
         rotated.width = canvas.height;
         rotated.height = canvas.width;
     } else {
@@ -484,59 +469,62 @@ function rotateCanvas(canvas, degrees) {
     }
 
     const ctx = rotated.getContext("2d");
-
     ctx.translate(rotated.width / 2, rotated.height / 2);
-
-    ctx.rotate((degrees * Math.PI) / 180);
-
+    ctx.rotate((normalized * Math.PI) / 180);
     ctx.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
 
     return rotated;
 }
 
 // ========================================
-// 13. OCR AND BARCODE INITIALIZATION
+// 12. INITIALIZE OCR
 // ========================================
 
 async function initializeOCR() {
-    if (!ocrWorker) {
-        ocrWorker = await createWorker("eng");
+    if (ocrWorker) return ocrWorker;
 
-        await ocrWorker.setParameters({
-            preserve_interword_spaces: "1",
-        });
-    }
+    ocrStatus.textContent = "Đang khởi tạo OCR...";
+    ocrWorker = await createWorker("eng");
+
+    await ocrWorker.setParameters({
+        preserve_interword_spaces: "1",
+    });
 
     return ocrWorker;
 }
 
+// ========================================
+// 13. READ BARCODE
+// ========================================
+
 async function readBarcode(canvas) {
+    if (!barcodeReader) {
+        barcodeReader = new BrowserMultiFormatReader();
+    }
+
     try {
-        if (!barcodeReader) {
-            barcodeReader = new BrowserMultiFormatReader();
-        }
-
         const result = await barcodeReader.decodeFromCanvas(canvas);
-
         return result.getText().trim();
     } catch (error) {
-        try {
-            const enlarged = document.createElement("canvas");
+        console.log("Original barcode scan failed.");
+    }
 
-            enlarged.width = canvas.width * 3;
-            enlarged.height = canvas.height * 3;
+    try {
+        const enlarged = document.createElement("canvas");
+        const scale = 3;
 
-            const ctx = enlarged.getContext("2d");
+        enlarged.width = canvas.width * scale;
+        enlarged.height = canvas.height * scale;
 
-            ctx.drawImage(canvas, 0, 0, enlarged.width, enlarged.height);
+        const ctx = enlarged.getContext("2d");
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(canvas, 0, 0, enlarged.width, enlarged.height);
 
-            const result = await barcodeReader.decodeFromCanvas(enlarged);
-
-            return result.getText().trim();
-        } catch (secondError) {
-            console.log("Barcode not detected:", secondError);
-            return "";
-        }
+        const result = await barcodeReader.decodeFromCanvas(enlarged);
+        return result.getText().trim();
+    } catch (error) {
+        console.log("Barcode not detected:", error);
+        return "";
     }
 }
 
@@ -555,11 +543,129 @@ function normalizeBarcode(value) {
 }
 
 // ========================================
-// 15. PRODUCT CODE OCR CORRECTION
+// 14B. FILTER OCR TO 4 IMPORTANT FIELDS
 // ========================================
 
-// Các ký tự OCR thường nhầm khi vị trí yêu cầu là số.
-function isOcrConfusion(expectedChar, detectedChar) {
+function normalizeOcrLine(value) {
+    return String(value || "")
+        .toUpperCase()
+        .replace(/[|]/g, "I")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function getOcrLines(rawText) {
+    return String(rawText || "")
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0);
+}
+
+// Chọn dòng có nhiều từ khóa khớp nhất với trường dữ liệu cần tìm.
+function findBestOcrLine(lines, expectedValue, minimumScore = 0.5) {
+    const expectedWords = String(expectedValue || "")
+        .toUpperCase()
+        .split(/[^A-Z0-9]+/)
+        .filter((word) => word.length >= 2);
+
+    if (!expectedWords.length) return "";
+
+    let bestLine = "";
+    let bestScore = 0;
+
+    for (const line of lines) {
+        const normalizedLine = normalizeText(line);
+        let matchedWords = 0;
+
+        for (const word of expectedWords) {
+            if (normalizedLine.includes(normalizeText(word))) {
+                matchedWords++;
+            }
+        }
+
+        const score = matchedWords / expectedWords.length;
+
+        if (score > bestScore) {
+            bestScore = score;
+            bestLine = line;
+        }
+    }
+
+    return bestScore >= minimumScore ? bestLine : "";
+}
+
+// Tìm dòng có định dạng kích thước, ví dụ: 3/8" x 8' hoặc 3/8 x 8' 2 1/2".
+function findOcrSizeLine(lines) {
+    const sizePattern = /\d+\s*\/\s*\d+\s*["”]?\s*[xX×]\s*\d+(?:\s+\d+\s*\/\s*\d+)?\s*["”']?/;
+
+    for (const line of lines) {
+        const match = line.match(sizePattern);
+        if (match) return match[0].trim();
+    }
+
+    return "";
+}
+
+// Chỉ giữ lại 4 trường quan trọng. Không đưa WARNING, quảng cáo,
+// hướng dẫn sử dụng hoặc các dòng OCR không liên quan vào kết quả.
+function filterOcrInformation(rawText, product, recognizedCodeProduct) {
+    const lines = getOcrLines(rawText);
+
+    const code =
+        recognizedCodeProduct && product && recognizedCodeProduct.productCode === product.productCode
+            ? product.productCode
+            : "";
+
+    if (!product) {
+        return {
+            productCode: code,
+            product: "",
+            description: "",
+            size: "",
+        };
+    }
+
+    return {
+        productCode: code,
+        product: findBestOcrLine(lines, product.product, 0.5),
+        description: findBestOcrLine(lines, product.description, 0.5),
+        size: findOcrSizeLine(lines),
+    };
+}
+
+function formatFilteredOcr(fields) {
+    return [
+        `Product Code: ${fields.productCode || "NOT DETECTED"}`,
+        `Product: ${fields.product || "NOT DETECTED"}`,
+        `Description: ${fields.description || "NOT DETECTED"}`,
+        `Size: ${fields.size || "NOT DETECTED"}`,
+    ].join("\n");
+}
+
+// ========================================
+// 15. FIND PRODUCT
+// ========================================
+
+function findProductByBarcode(barcode) {
+    const detected = normalizeBarcode(barcode);
+
+    if (!detected) return null;
+
+    const matches = products.filter((product) => {
+        return normalizeBarcode(product.barcode) === detected;
+    });
+
+    if (matches.length > 1) {
+        console.warn("Barcode bị trùng trong products.json:", matches);
+        return null;
+    }
+
+    return matches.length === 1 ? matches[0] : null;
+}
+
+// So sánh mã OCR với mã chuẩn trong products.json.
+// Chỉ cho phép sửa các cặp ký tự OCR thường nhầm lẫn và chỉ theo vị trí.
+function isOcrConfusion(expectedChar, detectedChar, position) {
     const numericConfusions = {
         0: "OQD",
         1: "IL|",
@@ -592,57 +698,42 @@ function isOcrConfusion(expectedChar, detectedChar) {
     return false;
 }
 
-// So sánh mã OCR với mã chuẩn.
-// Chỉ cho phép tối đa 2 lỗi nhầm ký tự đã định nghĩa.
 function weightedCodeDifference(expected, detected) {
-    if (expected.length !== detected.length) {
-        return Infinity;
-    }
+    if (expected.length !== detected.length) return Infinity;
 
+    let cost = 0;
     let corrections = 0;
 
     for (let i = 0; i < expected.length; i++) {
         if (expected[i] === detected[i]) continue;
 
-        if (!isOcrConfusion(expected[i], detected[i])) {
-            return Infinity;
-        }
+        // Không sửa tùy ý: chỉ chấp nhận những nhầm lẫn OCR đã định nghĩa.
+        if (!isOcrConfusion(expected[i], detected[i], i)) return Infinity;
 
+        cost += 0.2;
         corrections++;
     }
 
-    return corrections <= 2 ? corrections * 0.2 : Infinity;
+    return corrections <= 2 ? cost : Infinity;
 }
 
-// Kiểm tra cấu trúc mã sản phẩm.
-function isValidProductCode(code) {
-    return /^\d{4}[A-Z]{2,4}(?:98|120)$/.test(code);
-}
-
-// Tìm sản phẩm dựa trên tất cả mã trong products.json.
 function findProductByCode(text) {
-    const rawText = String(text || "").toUpperCase();
-    const compactText = normalizeText(rawText);
+    const compactText = normalizeText(text);
+    if (!compactText || !products.length) return null;
 
-    if (!compactText || !products.length) {
-        return null;
-    }
+    // Tách các cụm OCR và bổ sung các cửa sổ liên tiếp để xử lý trường hợp
+    // OCR dính mã vào chữ khác hoặc đọc mã không có dấu cách.
+    const candidates = new Set(
+        (
+            String(text || "")
+                .toUpperCase()
+                .match(/[A-Z0-9]{7,11}/g) || []
+        ).map(normalizeText)
+    );
 
-    const candidates = new Set();
-
-    // Lấy các chuỗi OCR có khả năng là mã sản phẩm.
-    const rawCandidates = rawText.match(/[A-Z0-9]{7,11}/g) || [];
-
-    rawCandidates.forEach((candidate) => {
-        candidates.add(normalizeText(candidate));
-    });
-
-    // Tạo thêm các đoạn chuỗi có độ dài bằng mã sản phẩm
-    // để xử lý OCR dính ký tự hoặc dấu cách.
     for (const product of products) {
         const code = normalizeText(product.productCode || "");
-
-        if (!isValidProductCode(code)) continue;
+        if (!/^\d{4}[A-Z]{2,4}(?:98|120)$/.test(code)) continue;
 
         for (let i = 0; i <= compactText.length - code.length; i++) {
             candidates.add(compactText.slice(i, i + code.length));
@@ -653,15 +744,13 @@ function findProductByCode(text) {
 
     for (const product of products) {
         const expectedCode = normalizeText(product.productCode || "");
-
-        if (!isValidProductCode(expectedCode)) continue;
+        if (!/^\d{4}[A-Z]{2,4}(?:98|120)$/.test(expectedCode)) continue;
 
         let bestCost = Infinity;
         let bestCandidate = "";
 
         for (const candidate of candidates) {
             const cost = weightedCodeDifference(expectedCode, candidate);
-
             if (cost < bestCost) {
                 bestCost = cost;
                 bestCandidate = candidate;
@@ -669,28 +758,21 @@ function findProductByCode(text) {
         }
 
         if (bestCost <= 0.4) {
-            ranked.push({
-                product,
-                bestCost,
-                bestCandidate,
-            });
+            ranked.push({ product, bestCost, bestCandidate });
         }
     }
 
     ranked.sort((a, b) => a.bestCost - b.bestCost);
-
     console.log("Product Code OCR candidates:", ranked);
 
     if (!ranked.length) return null;
 
+    // Nếu hai mã có cùng điểm tốt nhất, không tự đoán sản phẩm.
     const best = ranked[0];
-
     const equallyGood = ranked.filter((item) => Math.abs(item.bestCost - best.bestCost) < 0.001);
 
-    // Không tự đoán nếu nhiều sản phẩm cùng độ khớp.
     if (equallyGood.length !== 1) {
         console.warn("Có nhiều sản phẩm cùng độ khớp Product Code:", equallyGood);
-
         return null;
     }
 
@@ -702,35 +784,12 @@ function findProductByCode(text) {
 }
 
 // ========================================
-// 16. FIND PRODUCT BY BARCODE
-// ========================================
-
-function findProductByBarcode(barcode) {
-    const detected = normalizeBarcode(barcode);
-
-    if (!detected) return null;
-
-    const matches = products.filter((product) => {
-        return normalizeBarcode(product.barcode) === detected;
-    });
-
-    if (matches.length > 1) {
-        console.warn("Barcode bị trùng trong products.json:", matches);
-
-        return null;
-    }
-
-    return matches.length === 1 ? matches[0] : null;
-}
-
-// ========================================
-// 17. DISPLAY EXPECTED PRODUCT
+// 16. DISPLAY PRODUCT
 // ========================================
 
 function showExpectedProduct() {
     if (!selectedProduct) {
         expectedProduct.textContent = "Không tìm thấy sản phẩm phù hợp.";
-
         return;
     }
 
@@ -743,15 +802,20 @@ function showExpectedProduct() {
 }
 
 // ========================================
-// 18. RESET RESULTS
+// 17. SET RESULT STATUS
 // ========================================
+
+function setStatus(element, status, message) {
+    element.className = `status ${status.toLowerCase()}`;
+    element.textContent = message;
+}
 
 function resetResults() {
     selectedProduct = null;
     detectedBarcode = "";
 
+    overallResult.className = "overall pending";
     overallResult.textContent = "WAITING";
-    overallResult.className = "status waiting";
 
     productCodeResult.textContent = "-";
     productResult.textContent = "-";
@@ -759,46 +823,40 @@ function resetResults() {
     sizeResult.textContent = "-";
     barcodeResult.textContent = "-";
 
-    productCodeStatus.textContent = "WAITING";
-    productStatus.textContent = "WAITING";
-    descriptionStatus.textContent = "WAITING";
-    sizeStatus.textContent = "WAITING";
-    barcodeStatus.textContent = "WAITING";
+    [productCodeStatus, productStatus, descriptionStatus, sizeStatus, barcodeStatus].forEach((element) => {
+        setStatus(element, "pending", "WAITING");
+    });
 
-    expectedProduct.textContent = "-";
-    ocrText.textContent = "";
-    ocrStatus.textContent = "WAITING";
+    expectedProduct.textContent = "Chưa có sản phẩm được xác định.";
+    ocrText.textContent = "Chưa thực hiện nhận diện.";
+    ocrStatus.textContent = "";
 }
 
 // ========================================
-// 19. FIELD CHECKING
+// 18. CHECK OCR FIELDS
 // ========================================
 
-function setFieldStatus(element, status, message) {
-    element.textContent = message;
-    element.className = `status ${status}`;
-}
-
-function checkExactValue(detectedText, expectedValue) {
-    return normalizeText(detectedText) === normalizeText(expectedValue);
-}
-
-function checkDescription(detectedText, expectedValue) {
+function checkField(detectedText, expectedValue) {
     const detected = normalizeText(detectedText);
     const expected = normalizeText(expectedValue);
 
     if (!detected || !expected) return false;
+    return detected.includes(expected);
+}
 
-    const words = String(expectedValue)
+function checkDescription(detectedText, expectedValue) {
+    const detected = normalizeText(detectedText);
+
+    const words = String(expectedValue || "")
         .toUpperCase()
         .split(/[^A-Z0-9]+/)
         .filter((word) => word.length >= 3);
 
     if (!words.length) return false;
 
-    const matchedWords = words.filter((word) => detected.includes(normalizeText(word)));
+    const matched = words.filter((word) => detected.includes(normalizeText(word))).length;
 
-    return matchedWords.length >= Math.max(1, words.length - 1);
+    return matched >= Math.max(1, words.length - 1);
 }
 
 function checkSize(detectedText, expectedValue) {
@@ -806,58 +864,96 @@ function checkSize(detectedText, expectedValue) {
     const expected = normalizeText(expectedValue);
 
     if (!detected || !expected) return false;
-
     return detected.includes(expected);
 }
 
 // ========================================
-// 20. ANALYZE IMAGE
+// 19. CHECK BARCODE
 // ========================================
 
-async function analyzeImage() {
-    if (isAnalyzing) return;
+function checkBarcode(barcode) {
+    detectedBarcode = normalizeBarcode(barcode);
+    barcodeResult.textContent = detectedBarcode || "NOT DETECTED";
 
-    if (!croppedCanvas) {
-        alert("Vui lòng cắt ảnh tem trước.");
+    if (!detectedBarcode) {
+        setStatus(barcodeStatus, "pending", "NOT DETECTED");
         return;
     }
 
+    if (!selectedProduct) {
+        setStatus(barcodeStatus, "pending", "NO PRODUCT");
+        return;
+    }
+
+    const expectedBarcode = normalizeBarcode(selectedProduct.barcode);
+    const matched = detectedBarcode === expectedBarcode;
+
+    setStatus(barcodeStatus, matched ? "pass" : "fail", matched ? "MATCH" : "WRONG BARCODE");
+}
+
+// ========================================
+// 20. UPDATE OVERALL RESULT
+// ========================================
+
+function updateOverallResult() {
+    const statuses = [productCodeStatus, productStatus, descriptionStatus, sizeStatus, barcodeStatus];
+
+    const hasFail = statuses.some((element) => element.classList.contains("fail"));
+
+    const allPass = statuses.every((element) => element.classList.contains("pass"));
+
+    if (hasFail) {
+        overallResult.className = "overall fail";
+        overallResult.textContent = "FAIL";
+    } else if (allPass) {
+        overallResult.className = "overall pass";
+        overallResult.textContent = "PASS";
+    } else {
+        overallResult.className = "overall pending";
+        overallResult.textContent = "CHECK";
+    }
+}
+
+// ========================================
+// 21. ANALYZE IMAGE - AUTO ROTATION + OCR FILTER
+// ========================================
+
+async function analyzeImage() {
+    if (!croppedCanvas) {
+        alert("Bạn cần xác nhận vùng cắt trước.");
+        return;
+    }
+
+    if (isAnalyzing) return;
+
     if (!products.length) {
         alert("Chưa tải được products.json. Hãy tải lại trang và kiểm tra file dữ liệu.");
-
         return;
     }
 
     isAnalyzing = true;
     analyzeButton.disabled = true;
-
     resetResults();
 
-    ocrStatus.textContent = "ĐANG NHẬN DIỆN...";
+    ocrStatus.textContent = "Đang thử 4 hướng ảnh (0°, 90°, 180°, 270°)...";
 
     try {
-        await initializeOCR();
-
-        const baseCanvas = createOcrImage(croppedCanvas);
-
+        const worker = await initializeOCR();
         const angles = [0, 90, 180, 270];
-
         const attempts = [];
 
         for (const angle of angles) {
-            ocrStatus.textContent = `Đang thử hướng ảnh ${angle}°...`;
+            ocrStatus.textContent = `Đang kiểm tra hướng ${angle}°...`;
 
-            const orientedCanvas = rotateCanvas(baseCanvas, angle);
+            const orientedCanvas = rotateCanvas(croppedCanvas, angle);
+            const ocrImage = createOcrImage(orientedCanvas);
 
-            const result = await ocrWorker.recognize(orientedCanvas);
-
-            const text = result.data.text || "";
-            const confidence = result.data.confidence || 0;
-
-            const productByCode = findProductByCode(text);
+            const ocrResult = await worker.recognize(ocrImage);
+            const text = ocrResult.data.text || "";
+            const confidence = Number(ocrResult.data.confidence || 0);
 
             const barcode = await readBarcode(orientedCanvas);
-
+            const productByCode = findProductByCode(text);
             const productByBarcode = findProductByBarcode(barcode);
 
             let score = confidence * 0.1;
@@ -869,7 +965,7 @@ async function analyzeImage() {
                 score += 500;
             }
 
-            if (text.trim()) score += 10;
+            if (text.trim().length > 0) score += 10;
 
             attempts.push({
                 angle,
@@ -881,10 +977,8 @@ async function analyzeImage() {
                 score,
             });
 
-            console.log("OCR attempt:", {
-                angle,
+            console.log(`Orientation ${angle}°:`, {
                 confidence,
-                text,
                 barcode,
                 productByCode,
                 productByBarcode,
@@ -893,154 +987,136 @@ async function analyzeImage() {
         }
 
         attempts.sort((a, b) => b.score - a.score);
+        const best = attempts[0];
 
-        const bestAttempt = attempts[0];
-
-        if (!bestAttempt) {
-            throw new Error("Không có kết quả OCR.");
+        if (!best) {
+            throw new Error("Không phân tích được ảnh ở bất kỳ hướng nào.");
         }
 
-        const text = bestAttempt.text;
-        detectedBarcode = bestAttempt.barcode;
+        const selectedAngle = best.angle;
+        const text = best.text;
+        const barcode = best.barcode;
 
-        const productByCode = bestAttempt.productByCode;
-        const productByBarcode = bestAttempt.productByBarcode;
+        console.log("Hướng ảnh được chọn:", selectedAngle);
+        console.log("Kết quả 4 hướng:", attempts);
 
-        // Nếu cả hai cùng tìm ra sản phẩm nhưng khác nhau,
-        // không tự chọn sản phẩm.
-        if (productByCode && productByBarcode && productByCode.productCode !== productByBarcode.productCode) {
-            selectedProduct = null;
-
-            overallResult.textContent = "CHECK";
-            overallResult.className = "status warning";
-
-            productCodeResult.textContent = productByCode.productCode;
-
-            barcodeResult.textContent = detectedBarcode || "-";
-
-            setFieldStatus(productCodeStatus, "warning", "CONFLICT");
-
-            setFieldStatus(barcodeStatus, "warning", "CONFLICT");
-
-            expectedProduct.textContent = "Product Code và Barcode đang chỉ đến hai sản phẩm khác nhau.";
-
-            ocrText.textContent = text;
-            ocrStatus.textContent = `Hoàn tất. Hướng ảnh: ${bestAttempt.angle}°`;
-
-            return;
-        }
+        const productByCode = best.productByCode;
+        const productByBarcode = best.productByBarcode;
 
         selectedProduct = productByCode || productByBarcode;
 
-        ocrText.textContent = text;
+        console.log("Product Code match:", productByCode);
+        console.log("Barcode match:", productByBarcode);
+        console.log("Selected product:", selectedProduct);
+
+        barcodeResult.textContent = normalizeBarcode(barcode) || "NOT DETECTED";
 
         if (!selectedProduct) {
+            expectedProduct.textContent =
+                "Không tìm thấy sản phẩm trong products.json.\n" +
+                "Hãy kiểm tra vùng cắt, hướng tem và mã sản phẩm trong database.";
+
+            const possibleCode = findProductByCode(text);
+
+            ocrText.textContent = formatFilteredOcr({
+                productCode: possibleCode ? possibleCode.productCode : "",
+                product: "",
+                description: "",
+                size: "",
+            });
+
+            setStatus(productCodeStatus, "pending", "UNKNOWN");
+            setStatus(productStatus, "pending", "UNKNOWN");
+            setStatus(descriptionStatus, "pending", "UNKNOWN");
+            setStatus(sizeStatus, "pending", "UNKNOWN");
+            setStatus(barcodeStatus, "pending", barcode ? "UNKNOWN BARCODE" : "NOT DETECTED");
+
+            overallResult.className = "overall pending";
             overallResult.textContent = "CHECK";
-            overallResult.className = "status warning";
 
-            productCodeResult.textContent = "Không tìm thấy mã phù hợp";
-
-            barcodeResult.textContent = detectedBarcode || "Không đọc được";
-
-            setFieldStatus(productCodeStatus, "warning", "NOT FOUND");
-
-            setFieldStatus(barcodeStatus, "warning", detectedBarcode ? "NOT MATCH" : "NOT READ");
-
-            expectedProduct.textContent = "Không tìm thấy sản phẩm trong products.json.";
-
-            ocrStatus.textContent = "OCR hoàn tất nhưng chưa xác định được sản phẩm.";
-
+            ocrStatus.textContent = "Không xác định được sản phẩm. Không tự động chọn sản phẩm đầu tiên.";
             return;
         }
 
         showExpectedProduct();
 
+        // Chỉ lấy 4 thông tin cần thiết từ OCR để hiển thị và kiểm tra.
+        // OCR thô vẫn được giữ trong biến text để debug trong Console,
+        // nhưng không đưa toàn bộ chữ nhiễu lên giao diện.
+        const recognizedCodeProduct = findProductByCode(text);
+        const filteredFields = filterOcrInformation(text, selectedProduct, recognizedCodeProduct);
+
+        ocrText.textContent =
+            `Hướng ảnh: ${selectedAngle}°\n` +
+            `Độ tin cậy OCR: ${best.confidence.toFixed(1)}%\n\n` +
+            formatFilteredOcr(filteredFields);
+
+        console.log("Filtered OCR fields:", filteredFields);
+
         // ========================================
-        // PRODUCT CODE CHECK
+        // PRODUCT CODE
         // ========================================
 
         productCodeResult.textContent = selectedProduct.productCode;
 
-        if (productByCode) {
-            setFieldStatus(productCodeStatus, "success", "MATCH");
-        } else {
-            setFieldStatus(productCodeStatus, "warning", "CHECK");
-        }
+        const codeMatched = Boolean(
+            filteredFields.productCode && filteredFields.productCode === selectedProduct.productCode
+        );
+
+        setStatus(productCodeStatus, codeMatched ? "pass" : "fail", codeMatched ? "MATCH (OCR)" : "NOT MATCH");
 
         // ========================================
-        // PRODUCT CHECK
+        // PRODUCT
         // ========================================
 
         productResult.textContent = selectedProduct.product;
 
-        const productMatched = checkExactValue(text, selectedProduct.product);
+        const productMatched = Boolean(filteredFields.product);
 
-        setFieldStatus(productStatus, productMatched ? "success" : "warning", productMatched ? "MATCH" : "CHECK");
+        setStatus(productStatus, productMatched ? "pass" : "fail", productMatched ? "MATCH" : "NOT MATCH");
 
         // ========================================
-        // DESCRIPTION CHECK
+        // DESCRIPTION
         // ========================================
 
         descriptionResult.textContent = selectedProduct.description;
 
-        const descriptionMatched = checkDescription(text, selectedProduct.description);
+        const descriptionMatched = Boolean(filteredFields.description);
 
-        setFieldStatus(
-            descriptionStatus,
-            descriptionMatched ? "success" : "warning",
-            descriptionMatched ? "MATCH" : "CHECK"
-        );
+        setStatus(descriptionStatus, descriptionMatched ? "pass" : "fail", descriptionMatched ? "MATCH" : "NOT MATCH");
 
         // ========================================
-        // SIZE CHECK
+        // SIZE
         // ========================================
 
         sizeResult.textContent = selectedProduct.size;
 
-        const sizeMatched = checkSize(text, selectedProduct.size);
+        const sizeMatched = checkSize(filteredFields.size, selectedProduct.size);
 
-        setFieldStatus(sizeStatus, sizeMatched ? "success" : "warning", sizeMatched ? "MATCH" : "CHECK");
-
-        // ========================================
-        // BARCODE CHECK
-        // ========================================
-
-        barcodeResult.textContent = detectedBarcode || "Không đọc được";
-
-        const barcodeMatched = normalizeBarcode(detectedBarcode) === normalizeBarcode(selectedProduct.barcode);
-
-        setFieldStatus(barcodeStatus, barcodeMatched ? "success" : "warning", barcodeMatched ? "MATCH" : "CHECK");
+        setStatus(sizeStatus, sizeMatched ? "pass" : "fail", sizeMatched ? "MATCH" : "NOT MATCH");
 
         // ========================================
-        // OVERALL RESULT
+        // BARCODE
         // ========================================
 
-        const allMatched =
-            Boolean(productByCode) &&
-            Boolean(productByBarcode) &&
-            productByCode.productCode === productByBarcode.productCode &&
-            productMatched &&
-            descriptionMatched &&
-            sizeMatched &&
-            barcodeMatched;
+        checkBarcode(barcode);
 
-        if (allMatched) {
-            overallResult.textContent = "PASS";
-            overallResult.className = "status success";
-        } else {
-            overallResult.textContent = "CHECK";
-            overallResult.className = "status warning";
+        if (productByCode && productByBarcode && productByCode.productCode !== productByBarcode.productCode) {
+            setStatus(barcodeStatus, "fail", "CODE / BARCODE CONFLICT");
         }
 
+        updateOverallResult();
+
         ocrStatus.textContent =
-            `Hoàn tất. Hướng ảnh: ${bestAttempt.angle}°. ` + `Đã đối chiếu ${products.length} sản phẩm.`;
+            `Hoàn tất. Hướng tem được chọn: ${selectedAngle}°. ` +
+            `Đã thử ${angles.length} hướng ảnh và đối chiếu ${products.length} sản phẩm.`;
     } catch (error) {
-        console.error("Analyze error:", error);
+        console.error("Analysis error:", error);
 
+        ocrStatus.textContent = `Lỗi nhận diện: ${error.message || error}`;
+
+        overallResult.className = "overall pending";
         overallResult.textContent = "ERROR";
-        overallResult.className = "status error";
-
-        ocrStatus.textContent = `Lỗi nhận diện: ${error.message}`;
     } finally {
         isAnalyzing = false;
         analyzeButton.disabled = false;
@@ -1048,74 +1124,69 @@ async function analyzeImage() {
 }
 
 // ========================================
-// 21. NEW SCAN
+// 22. EDIT CROP AGAIN
 // ========================================
 
-function newScan() {
-    croppedCanvas = null;
-    originalImageUrl = "";
-
-    resetResults();
-
+function editCropAgain() {
     previewPanel.hidden = true;
-    editorPanel.hidden = true;
-    cameraArea.hidden = true;
 
-    cameraMessage.textContent = "Chọn camera hoặc tải ảnh tem lên.";
-
-    fileInput.value = "";
+    editorPanel.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+    });
 }
 
 // ========================================
-// 22. EVENT LISTENERS
+// 23. START NEW SCAN
+// ========================================
+
+function newScan() {
+    stopCamera();
+
+    editorPanel.hidden = true;
+    previewPanel.hidden = true;
+    cameraArea.hidden = true;
+
+    sourceImage.src = "";
+    originalImageUrl = null;
+    croppedCanvas = null;
+
+    resetResults();
+
+    cameraMessage.textContent = "Chọn Camera hoặc Upload ảnh để bắt đầu.";
+
+    window.scrollTo({
+        top: 0,
+        behavior: "smooth",
+    });
+}
+
+// ========================================
+// 24. BUTTON EVENTS
 // ========================================
 
 startCameraButton.addEventListener("click", startCamera);
-
 uploadButton.addEventListener("click", uploadImage);
+captureButton.addEventListener("click", capturePhoto);
 
-fileInput.addEventListener("change", (event) => {
-    const file = event.target.files[0];
-
-    if (file) {
-        loadImageFile(file);
-    }
+stopCameraButton.addEventListener("click", () => {
+    stopCamera();
+    cameraArea.hidden = true;
+    cameraMessage.textContent = "Camera đã tắt.";
 });
 
-captureButton.addEventListener("click", captureImage);
-
-stopCameraButton.addEventListener("click", stopCamera);
-
-resetCropButton.addEventListener("click", resetCrop);
-
+resetCropButton.addEventListener("click", setDefaultCrop);
 confirmCropButton.addEventListener("click", confirmCrop);
-
-editAgainButton.addEventListener("click", () => {
-    previewPanel.hidden = true;
-    editorPanel.hidden = false;
-});
-
 analyzeButton.addEventListener("click", analyzeImage);
-
+editAgainButton.addEventListener("click", editCropAgain);
 newScanButton.addEventListener("click", newScan);
 
-// Crop box
-cropBox.addEventListener("pointerdown", startCropOperation);
-
-window.addEventListener("pointermove", moveCropOperation);
-
-window.addEventListener("pointerup", stopCropOperation);
-
-window.addEventListener("resize", () => {
-    if (!editorPanel.hidden) {
-        renderCropBox();
-    }
-});
-
 // ========================================
-// 23. INITIALIZE APPLICATION
+// 25. INITIALIZE
 // ========================================
-
-loadProducts();
 
 resetResults();
+
+window.addEventListener("beforeunload", () => {
+    stopCamera();
+});
